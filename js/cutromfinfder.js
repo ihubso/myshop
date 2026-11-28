@@ -1,11 +1,12 @@
 
-async function openCustomerTransactionsModal(customerName) {
+async function openCustomerTransactionsModal(customerName, customerPhone = '') {
     try {
         console.log(`👤 Opening transactions for customer: ${customerName}`);
         
         if (typeof showLoading === 'function') showLoading();
         
         const result = await getCustomerTransactions(customerName);
+         result.customerPhone = customerPhone
         
         if (!result.success || result.transactions.length === 0) {
             if (typeof hideLoading === 'function') hideLoading();
@@ -30,9 +31,11 @@ async function openCustomerTransactionsModal(customerName) {
     }
 }
 function showCustomerTransactionsModal(customerName, data) {
-    
+
     if (document.getElementById('customerTransactionsModal')) return;
-       let customerPhone = '';
+
+    // ✅ let, not const — it may be reassigned below
+    let customerPhone = data.customerPhone || '';
     if (data && data.customers && Array.isArray(data.customers)) {
         const customerInfo = data.customers.find(c => c.name === customerName);
         if (customerInfo) {
@@ -40,7 +43,7 @@ function showCustomerTransactionsModal(customerName, data) {
         }
     }
 
-const escapedName = customerName.replace(/'/g, "\\'");
+    const escapedName = customerName.replace(/'/g, "\\'");
     const modalHTML = `
         <div id="customerTransactionsModal" class="modal-overlay hidden">
             <div class="customer-transactions-panel">
@@ -49,7 +52,7 @@ const escapedName = customerName.replace(/'/g, "\\'");
                 <div class="ct-header">
                     <div class="flex justify-between items-start gap-4">
                         <div>
-                           <h2 class="text-2xl font-bold"
+                            <h2 class="text-2xl font-bold"
                                 data-translate="customer_transactions.title"
                                 data-translate-value="${customerName}">
                                 👤 ${customerName}
@@ -96,7 +99,7 @@ const escapedName = customerName.replace(/'/g, "\\'");
                         </div>
                         <div class="summary-card green">
                             <span data-translate="customer_transactions.receipts">Receipts</span>
-                            <strong>${data.summary.totalReceipts}</strong>
+                            <strong>${data.summary?.totalReceipts ?? data.transactionCount ?? 0}</strong>
                         </div>
                         <div class="summary-card purple">
                             <span data-translate="customer_transactions.total_amount">Total</span>
@@ -138,18 +141,17 @@ const escapedName = customerName.replace(/'/g, "\\'");
                         <table>
                             <thead class="table-header">
                                 <tr>
-                                    <th  text-base data-translate="customer_transactions.date">Date</th>
-                                    <th  text-base  data-translate="customer_transactions.type">Type</th>
-                                    <th  text-base data-translate="customer_transactions.product">Product</th>
-                                    <th  text-base data-translate="customer_transactions.quantity">Qty</th>
-                                    <th  text-base  data-translate="customer_transactions.total">Total</th>
-                                    <th  text-base data-translate="customer_transactions.payment">Payment</th>
-                                    <th  text-base  data-translate="customer_transactions.status">Status</th>
-                                    <th text-base  data-translate="customer_transactions.actions">Actions</th>
+                                    <th text-base data-translate="customer_transactions.date">Date</th>
+                                    <th text-base data-translate="customer_transactions.type">Type</th>
+                                    <th text-base data-translate="customer_transactions.product">Product</th>
+                                    <th text-base data-translate="customer_transactions.quantity">Qty</th>
+                                    <th text-base data-translate="customer_transactions.total">Total</th>
+                                    <th text-base data-translate="customer_transactions.payment">Payment</th>
+                                    <th text-base data-translate="customer_transactions.status">Status</th>
+                                    <th text-base data-translate="customer_transactions.actions">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="customerTransactionsBody"></tbody>
-                        </tfoot>
                         </table>
                         <div class="mt-8 p-4 border-t border-gray-200">
                             <h3 class="font-bold text-gray-700 mb-2" data-translate="customer_statement.notes">Notes:</h3>
@@ -201,8 +203,7 @@ const escapedName = customerName.replace(/'/g, "\\'");
     populateCustomerTransactionsTable(data.transactions);
 
     requestAnimationFrame(() => {
-        const modal = document.getElementById('customerTransactionsModal');
-     openModal('customerTransactionsModal');
+        openModal('customerTransactionsModal');
     });
 
     if (typeof translateUI === 'function') translateUI();
@@ -736,7 +737,7 @@ function openCustomerSearchModal() {
                             id="customerSearchInput"
                             placeholder="${translate('customer_search.placeholder')}"
                             class="search-input"
-                            onkeyup="searchCustomersAPI(this.value)"
+                            oninput="handleCustomerSearchInput(this.value)"
                         >
                         <span class="search-icon">🔍</span>
                         <button onclick="clearCustomerSearch()" class="clear-btn">✕</button>
@@ -839,9 +840,10 @@ async function scanAllCustomers() {
         
         data.customers.forEach(customer => {
             const safeName = customer.name.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+            const safePhone = escapeHtml(customer.phone || '');
             resultsHTML += `
                 <div class="flex items-center justify-between p-3 bg-gray-50 hover:bg-gray-100 rounded-lg cursor-pointer transition-colors" 
-                    onclick="openCustomerTransactionsModal('${safeName}')">
+                    onclick="openCustomerTransactionsModal('${safeName}', '${safePhone}')">
                     <div class="flex items-center">
                         <div class="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center mr-3">
                             👤
@@ -902,8 +904,11 @@ function exportAllCustomers() {
 
 
 function clearCustomerSearch() {
-    document.getElementById('customerSearchInput').value = '';
-    searchCustomersAPI('');
+    const input = document.getElementById('customerSearchInput');
+    if (!input) return;
+
+    input.value = '';
+    handleCustomerSearchInput('');
 }
 
 
@@ -1082,6 +1087,7 @@ async function getCustomerTransactions(customerName) {
         const sales = data.sales || [];
         const credits = data.credits || [];
         const allTransactions = [];
+          const totalReceipts = allTransactions.length;
 
         // Process sales
         sales.forEach(sale => {
@@ -1127,6 +1133,7 @@ async function getCustomerTransactions(customerName) {
             summary: {
                 totalSales: sales.length,
                 totalCredits: credits.length,
+                totalReceipts,
                 totalAmount: allTransactions.reduce((sum, t) => sum + (parseFloat(t.total) || 0), 0)
             }
         };
@@ -1140,6 +1147,103 @@ async function getCustomerTransactions(customerName) {
 // ============================================
 // SEARCH CUSTOMERS
 // ============================================
+let customerSearchDebounce;
+let customerSearchRequestId = 0;
+
+function customerSearchLoadingMarkup() {
+    const skeletonRows = Array.from({ length: 3 }, () => `
+        <div class="animate-pulse flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+            <div class="flex items-center gap-3">
+                <div class="h-10 w-10 rounded-full bg-gray-200 dark:bg-gray-700"></div>
+                <div>
+                    <div class="h-4 w-36 rounded bg-gray-200 dark:bg-gray-700"></div>
+                    <div class="mt-2 h-3 w-24 rounded bg-gray-200 dark:bg-gray-700"></div>
+                </div>
+            </div>
+            <div class="h-4 w-4 rounded bg-gray-200 dark:bg-gray-700"></div>
+        </div>
+    `).join('');
+
+    return `
+        <div role="status" aria-live="polite" aria-label="${escapeHtml(translate('searching'))}"
+            class="flex justify-center py-3">
+            <div aria-hidden="true" class="animate-spin rounded-full h-7 w-7 border-b-2 border-blue-600"></div>
+            <span class="sr-only">${escapeHtml(translate('searching'))}</span>
+        </div>
+        <div aria-hidden="true" class="space-y-2">
+            ${skeletonRows}
+        </div>
+    `;
+}
+
+function handleCustomerSearchInput(query) {
+    const resultsDiv = document.getElementById('customerSearchResults');
+    if (!resultsDiv) return;
+
+    clearTimeout(customerSearchDebounce);
+    const requestId = ++customerSearchRequestId;
+    const searchQuery = String(query || '').trim();
+
+    if (searchQuery.length < 2) {
+        const promptKey = searchQuery
+            ? 'customer_search.type_min_chars'
+            : 'customer_search.start_typing';
+        resultsDiv.innerHTML = `
+            <div class="text-center text-gray-500 py-10">
+                ${escapeHtml(translate(promptKey))}
+            </div>
+        `;
+        return;
+    }
+
+    resultsDiv.innerHTML = customerSearchLoadingMarkup();
+
+    customerSearchDebounce = setTimeout(async () => {
+        const result = await searchCustomersAPI(searchQuery);
+        if (requestId !== customerSearchRequestId || !resultsDiv.isConnected) return;
+
+        if (!result.success) {
+            const errorText = (translate('customer_search.error') || 'Error searching: {value}')
+                .replace('{value}', result.error || 'Unknown error');
+            resultsDiv.innerHTML = `
+                <div class="text-center text-red-500 py-10">
+                    ${escapeHtml(errorText)}
+                </div>
+            `;
+            return;
+        }
+
+        const customers = Array.isArray(result.customers) ? result.customers : [];
+        if (customers.length === 0) {
+            const noResultsText = (translate('customer_search.no_results') || 'No customers found for "{value}"')
+                .replace('{value}', searchQuery);
+            resultsDiv.innerHTML = `
+                <div class="text-center text-gray-500 py-10">
+                    ${escapeHtml(noResultsText)}
+                </div>
+            `;
+            return;
+        }
+
+        resultsDiv.innerHTML = customers.map((customer, index) => `
+            <button type="button" data-customer-index="${index}"
+                class="w-full flex items-center justify-between p-3 bg-gray-50 hover:bg-gray-100 rounded-lg text-left">
+                <span>
+                    <span class="block font-medium text-gray-900">${escapeHtml(customer.name || '')}</span>
+                    ${customer.phone ? `<span class="block text-xs text-gray-500">📞 ${escapeHtml(customer.phone)}</span>` : ''}
+                </span>
+                <span class="text-gray-400">→</span>
+            </button>
+        `).join('');
+
+        resultsDiv.querySelectorAll('[data-customer-index]').forEach((button, index) => {
+            button.addEventListener('click', () => {
+                openCustomerTransactionsModal(customers[index].name);
+            });
+        });
+    }, 250);
+}
+
 async function searchCustomersAPI(query) {
     try {
         const client = getSB();
@@ -1150,8 +1254,8 @@ async function searchCustomersAPI(query) {
 
         const searchTerm = `%${query}%`;
 
-        // 🔥 SECURE FETCH: Search customers in ONE RLS-proof call
-        const { data: customers, error } = await client.rpc('search_customers_secure', {
+        // Search customer records and names from sales and credit sales.
+        const { data: customers, error } = await client.rpc('search_customer_suggestions_secure', {
             p_search_term: searchTerm,
             p_business_id: currentBusinessId
         });
