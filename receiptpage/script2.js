@@ -390,7 +390,13 @@ async function showReceiptFromData(data) {
     try {
       if (displayDate) {
         const d = new Date(displayDate);
-        if (!isNaN(d.getTime())) displayDate = d.toLocaleDateString();
+        if (!isNaN(d.getTime())) {
+          displayDate = d.toLocaleDateString("en-GB", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric"
+          });
+        }
       }
     } catch (e) {}
     safeSetText("receiptDate", displayDate);
@@ -484,18 +490,11 @@ async function showReceiptFromData(data) {
       payEl.classList.remove("hidden");
     }
 
-    // ── Customer name ──
-    const customerDiv = document.getElementById("receiptCustomerInfo");
-    const customerName = data.customer_name || data.customerName || "";
-    if (customerDiv) {
-      if (customerName && customerName !== "Tapez le nom du client") {
-        customerDiv.textContent = `${translate("customer")}: ${customerName}`;
-        customerDiv.classList.remove("hidden");
-      } else {
-        customerDiv.classList.add("hidden");
-      }
+    const payEl25 = document.getElementById("receiptPaymentTypeInput");
+    if (payEl25) {
+      payEl25.textContent = data.mobile_money_type || data.hybrid_breakdown || "Cash";
+      payEl25.classList.remove("hidden");
     }
-
     // ── Guarantee ──
     const guaranteeSection = document.getElementById("receiptGuaranteeSection");
     if (guaranteeSection && businessInfo) {
@@ -539,9 +538,7 @@ async function showReceiptFromData(data) {
         const qrImg = document.getElementById("receiptQRCode");
         if (qrImg) {
           const receiptId = data.receipt_id || data.id || "NEW-RCPT";
-          const bizId = data.business_id || currentBusinessId || "unknown";
-          const baseUrl = window.location.origin + window.location.pathname;
-          const viewUrl = `${baseUrl}?receipt=${encodeURIComponent(receiptId)}&bid=${encodeURIComponent(bizId)}`;
+          const viewUrl = `https://invent.suctech.store/api/?receipt=${encodeURIComponent(receiptId)}`;
           const qr = new QRious({ value: viewUrl, size: 400, level: "M" });
           qrImg.src = qr.toDataURL();
           qrImg.classList.remove("hidden");
@@ -564,7 +561,7 @@ async function showReceiptFromData(data) {
       shareBtn.onclick = function () {
         const receiptId = data.receipt_id || data.id || "NEW-RCPT";
         const bizId = data.business_id || currentBusinessId || "unknown";
-        const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&bid=${encodeURIComponent(bizId)}`;
+        const viewUrl = `https://invent.suctech.store/api/receipt?receipt=${encodeURIComponent(receiptId)}}`;
         if (navigator.share) {
           navigator.share({ title: "Receipt", text: "View your receipt", url: viewUrl }).catch(() => {});
         } else {
