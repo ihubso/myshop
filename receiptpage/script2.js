@@ -309,7 +309,7 @@ async function showReceiptFromData(data) {
       items[0]?.customerPhone ||
       "";
 
-    const nameEl = document.getElementById("receiptCustomerName");
+    const nameEl = document.getElementById("receiptCustomerInfo");
     if (nameEl) {
       if (customerName) {
         nameEl.textContent = `${translate("customerName") || "Customer"}: ${customerName}`;
