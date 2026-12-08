@@ -312,7 +312,7 @@ async function showReceiptFromData(data) {
     const nameEl = document.getElementById("receiptCustomerInfo");
     if (nameEl) {
       if (customerName) {
-        nameEl.textContent = `${translate("customerName") || "Customer"}: ${customerName}`;
+        nameEl.textContent = `${customerName}`;
         nameEl.classList.remove("hidden");
       } else {
         nameEl.textContent = "";
