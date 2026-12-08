@@ -203,139 +203,6 @@ function dismissEngagement() {
     window.location.href = "https://www.myshop.StocksalesApp.store/";
   }, 300);
 }
-
-// ============================================
-// SETUP BUTTONS (print / PDF)
-// ============================================
-function setupReceiptModal() {
-  const printBtn = document.getElementById("printReceiptBtn");
-  if (printBtn) printBtn.onclick = () => window.print();
-
-  const downloadPdfBtn = document.getElementById("downloadPdfBtn");
-  if (!downloadPdfBtn) return;
-
-  downloadPdfBtn.onclick = async function () {
-    const receipt = document.getElementById("receiptPrintArea");
-    if (!receipt) {
-      showMessageModal(translate("pdfDownloadFailed") || "Could not generate PDF.", "error");
-      return;
-    }
-    if (typeof html2canvas !== "function" || typeof window.jspdf?.jsPDF !== "function") {
-      showMessageModal(translate("pdfDownloadFailed") || "PDF libraries not loaded.", "error");
-      return;
-    }
-
-    const originalText = downloadPdfBtn.textContent;
-    downloadPdfBtn.disabled = true;
-    downloadPdfBtn.textContent = translate("pdfPreparing") || "Preparing PDF...";
-    const originalStyle = receipt.getAttribute("style") || "";
-
-    try {
-      if (document.fonts?.ready) await document.fonts.ready;
-
-      const images = Array.from(receipt.querySelectorAll("img"));
-      await Promise.all(
-        images.map((img) => {
-          if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-          return new Promise((res) => {
-            img.onload = img.onerror = () => res();
-          });
-        })
-      );
-
-      await new Promise((r) => setTimeout(r, 120));
-
-      receipt.style.background = "#ffffff";
-      receipt.style.color = "#000000";
-      receipt.style.width = "760px";
-      receipt.style.maxWidth = "760px";
-      receipt.style.padding = "24px";
-      receipt.style.margin = "0 auto";
-      receipt.style.boxSizing = "border-box";
-      receipt.querySelectorAll("button").forEach((b) => (b.style.visibility = "hidden"));
-
-      const canvas = await html2canvas(receipt, {
-        backgroundColor: "#ffffff",
-        scale: Math.max(2, Math.min(3, window.devicePixelRatio || 2)),
-        useCORS: true,
-        allowTaint: false,
-        logging: false,
-        imageTimeout: 25000,
-        windowWidth: receipt.scrollWidth,
-        windowHeight: receipt.scrollHeight,
-        scrollX: 0,
-        scrollY: 0,
-        onclone: (doc) => {
-          const clone = doc.getElementById("receiptPrintArea");
-          if (clone) {
-            clone.style.background = "#ffffff";
-            clone.style.color = "#000000";
-          }
-          doc.body.classList.remove("night-mode");
-        },
-      });
-
-      receipt.setAttribute("style", originalStyle);
-      receipt.querySelectorAll("button").forEach((b) => (b.style.visibility = ""));
-
-      if (!canvas.width || !canvas.height) throw new Error("Empty canvas");
-
-      const { jsPDF } = window.jspdf;
-      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
-      const pdfW = pdf.internal.pageSize.getWidth();
-      const pdfH = pdf.internal.pageSize.getHeight();
-      const margin = 8;
-      const contentW = pdfW - margin * 2;
-      const contentH = pdfH - margin * 2;
-
-      const imgWmm = contentW;
-      const imgHmm = (canvas.height / canvas.width) * imgWmm;
-      const imgData = canvas.toDataURL("image/jpeg", 0.95);
-
-      if (imgHmm <= contentH) {
-        pdf.addImage(imgData, "JPEG", margin, margin, imgWmm, imgHmm);
-      } else {
-        const pxPerMm = canvas.width / imgWmm;
-        const sliceHeightPx = Math.floor(contentH * pxPerMm);
-        const pageCanvas = document.createElement("canvas");
-        pageCanvas.width = canvas.width;
-        const ctx = pageCanvas.getContext("2d");
-        let offsetY = 0;
-        let page = 0;
-
-        while (offsetY < canvas.height) {
-          const sliceH = Math.min(sliceHeightPx, canvas.height - offsetY);
-          pageCanvas.height = sliceH;
-          ctx.clearRect(0, 0, pageCanvas.width, pageCanvas.height);
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
-          ctx.drawImage(canvas, 0, offsetY, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
-          const sliceHmm = (sliceH / canvas.width) * imgWmm;
-          if (page > 0) pdf.addPage();
-          pdf.addImage(pageCanvas.toDataURL("image/jpeg", 0.95), "JPEG", margin, margin, contentW, sliceHmm, undefined, "FAST");
-          offsetY += sliceH;
-          page++;
-        }
-      }
-
-      const receiptId = document.getElementById("receiptSaleId")?.textContent?.trim() || "receipt";
-      const safeId = receiptId.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").substring(0, 80);
-      pdf.save(`${safeId}.pdf`);
-      showMessageModal(translate("pdfDownloadSuccess") || "PDF downloaded successfully.", "success");
-    } catch (err) {
-      console.error("PDF error:", err);
-      receipt.setAttribute("style", originalStyle);
-      showMessageModal(translate("pdfDownloadFailed") || "Failed to download PDF.", "error");
-    } finally {
-      downloadPdfBtn.disabled = false;
-      downloadPdfBtn.textContent = originalText;
-    }
-  };
-}
-
-// ============================================
-// SHOW RECEIPT FROM DATA (pure — no DB fetch)
-// ============================================
 async function showReceiptFromData(data) {
   try {
     // 🔥 Language must come from businessInfo — set BEFORE applyTranslations()
@@ -401,25 +268,21 @@ async function showReceiptFromData(data) {
     } catch (e) {}
     safeSetText("receiptDate", displayDate);
 
-    // ── Customer phone ──
-    const phoneEl = document.getElementById("receiptCustomerPhoneNumber");
-    if (phoneEl) {
-      const phone = data.customer_phone || data.customerPhone || "";
-      if (phone) {
-        phoneEl.textContent = `${translate("customerPhone")}: ${phone}`;
-        phoneEl.classList.remove("hidden");
-      } else {
-        phoneEl.classList.add("hidden");
+    // ── Items (parse FIRST so we can use items[0] for the customer fallback) ──
+    let rawItems = data.items;
+    if (typeof rawItems === "string") {
+      try {
+        const parsed = JSON.parse(rawItems);
+        rawItems = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        rawItems = [];
       }
     }
 
-    // ── Items ──
-    let subtotal = 0;
-    let taxTotal = 0;
     let items = [];
-
-    if (Array.isArray(data.items)) items = data.items;
-    else if (data.product_name || data.productname) {
+    if (Array.isArray(rawItems) && rawItems.length > 0) {
+      items = rawItems;
+    } else if (data.product_name || data.productname) {
       items = [{
         name: data.product_name || data.productname || data.name || "Product",
         type: data.type || "product",
@@ -430,16 +293,64 @@ async function showReceiptFromData(data) {
       }];
     }
 
+    // ── Customer name + phone (works for every shape) ──
+    const customerName =
+      data.customerName ||
+      data.customer_name ||
+      data.customer?.name ||
+      items[0]?.customerName ||
+      items[0]?.customer_name ||
+      "";
+
+    const customerPhone =
+      data.customer_phone ||
+      data.customerPhone ||
+      items[0]?.customer_phone ||
+      items[0]?.customerPhone ||
+      "";
+
+    const nameEl = document.getElementById("receiptCustomerName");
+    if (nameEl) {
+      if (customerName) {
+        nameEl.textContent = `${translate("customerName") || "Customer"}: ${customerName}`;
+        nameEl.classList.remove("hidden");
+      } else {
+        nameEl.textContent = "";
+        nameEl.classList.add("hidden");
+      }
+    }
+
+    const phoneEl = document.getElementById("receiptCustomerPhoneNumber");
+    if (phoneEl) {
+      if (customerPhone) {
+        phoneEl.textContent = `${translate("customerPhone") || "Phone"}: ${customerPhone}`;
+        phoneEl.classList.remove("hidden");
+      } else {
+        phoneEl.textContent = "";
+        phoneEl.classList.add("hidden");
+      }
+    }
+
+    // ── Render items table ──
+    let subtotal = 0;
+    let taxTotal = 0;
+
     const tbody = document.getElementById("receiptItemsTableBody");
     if (tbody) {
       tbody.innerHTML = "";
 
       items.forEach((item) => {
-        const total = parseFloat(item.price) || parseFloat(item.total) || parseFloat(item.amount) || 0;
+        const total =
+          parseFloat(item.price) ||
+          parseFloat(item.totalPrice) ||
+          parseFloat(item.total_price) ||
+          parseFloat(item.total) ||
+          parseFloat(item.amount) ||
+          0;
         const qty = parseFloat(item.quantity) || 1;
-        const unit = qty > 0 ? total / qty : total;
-        const itemTaxRate = parseFloat(item.taxRate) || 0;
-        const itemTaxAmount = parseFloat(item.taxAmount) || total * (itemTaxRate / 100);
+        const unit = parseFloat(item.unitPrice) || (qty > 0 ? total / qty : total);
+        const itemTaxRate = parseFloat(item.taxRate ?? item.tax_rate) || 0;
+        const itemTaxAmount = parseFloat(item.taxAmount ?? item.tax_amount) || total * (itemTaxRate / 100);
 
         subtotal += total;
         taxTotal += itemTaxAmount;
@@ -448,10 +359,12 @@ async function showReceiptFromData(data) {
         const typeLabel = isService ? translate("service") : translate("product");
         const typeClass = isService ? "service" : "product";
 
+        const itemName = item.name || item.productName || item.product_name || "Unknown Item";
+
         const row = document.createElement("tr");
         row.className = "receipt-item-row";
         row.innerHTML = `
-          <td class="item-cell">${item.name || item.productName || "Unknown Item"}</td>
+          <td class="item-cell">${itemName}</td>
           <td class="type-cell"><span class="receipt-type-badge ${typeClass}">${typeLabel}</span></td>
           <td class="qty-cell">${qty}</td>
           <td class="unit-cell">${formatCurrency(unit, currency)}</td>
@@ -584,6 +497,134 @@ async function showReceiptFromData(data) {
     console.error("❌ Error showing receipt:", error);
     showMessageModal(translate("receiptLoadError"), "error");
   }
+}
+// ============================================
+// SETUP BUTTONS (print / PDF)
+// ============================================
+function setupReceiptModal() {
+  const printBtn = document.getElementById("printReceiptBtn");
+  if (printBtn) printBtn.onclick = () => window.print();
+
+  const downloadPdfBtn = document.getElementById("downloadPdfBtn");
+  if (!downloadPdfBtn) return;
+
+  downloadPdfBtn.onclick = async function () {
+    const receipt = document.getElementById("receiptPrintArea");
+    if (!receipt) {
+      showMessageModal(translate("pdfDownloadFailed") || "Could not generate PDF.", "error");
+      return;
+    }
+    if (typeof html2canvas !== "function" || typeof window.jspdf?.jsPDF !== "function") {
+      showMessageModal(translate("pdfDownloadFailed") || "PDF libraries not loaded.", "error");
+      return;
+    }
+
+    const originalText = downloadPdfBtn.textContent;
+    downloadPdfBtn.disabled = true;
+    downloadPdfBtn.textContent = translate("pdfPreparing") || "Preparing PDF...";
+    const originalStyle = receipt.getAttribute("style") || "";
+
+    try {
+      if (document.fonts?.ready) await document.fonts.ready;
+
+      const images = Array.from(receipt.querySelectorAll("img"));
+      await Promise.all(
+        images.map((img) => {
+          if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+          return new Promise((res) => {
+            img.onload = img.onerror = () => res();
+          });
+        })
+      );
+
+      await new Promise((r) => setTimeout(r, 120));
+
+      receipt.style.background = "#ffffff";
+      receipt.style.color = "#000000";
+      receipt.style.width = "760px";
+      receipt.style.maxWidth = "760px";
+      receipt.style.padding = "24px";
+      receipt.style.margin = "0 auto";
+      receipt.style.boxSizing = "border-box";
+      receipt.querySelectorAll("button").forEach((b) => (b.style.visibility = "hidden"));
+
+      const canvas = await html2canvas(receipt, {
+        backgroundColor: "#ffffff",
+        scale: Math.max(2, Math.min(3, window.devicePixelRatio || 2)),
+        useCORS: true,
+        allowTaint: false,
+        logging: false,
+        imageTimeout: 25000,
+        windowWidth: receipt.scrollWidth,
+        windowHeight: receipt.scrollHeight,
+        scrollX: 0,
+        scrollY: 0,
+        onclone: (doc) => {
+          const clone = doc.getElementById("receiptPrintArea");
+          if (clone) {
+            clone.style.background = "#ffffff";
+            clone.style.color = "#000000";
+          }
+          doc.body.classList.remove("night-mode");
+        },
+      });
+
+      receipt.setAttribute("style", originalStyle);
+      receipt.querySelectorAll("button").forEach((b) => (b.style.visibility = ""));
+
+      if (!canvas.width || !canvas.height) throw new Error("Empty canvas");
+
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+      const pdfW = pdf.internal.pageSize.getWidth();
+      const pdfH = pdf.internal.pageSize.getHeight();
+      const margin = 8;
+      const contentW = pdfW - margin * 2;
+      const contentH = pdfH - margin * 2;
+
+      const imgWmm = contentW;
+      const imgHmm = (canvas.height / canvas.width) * imgWmm;
+      const imgData = canvas.toDataURL("image/jpeg", 0.95);
+
+      if (imgHmm <= contentH) {
+        pdf.addImage(imgData, "JPEG", margin, margin, imgWmm, imgHmm);
+      } else {
+        const pxPerMm = canvas.width / imgWmm;
+        const sliceHeightPx = Math.floor(contentH * pxPerMm);
+        const pageCanvas = document.createElement("canvas");
+        pageCanvas.width = canvas.width;
+        const ctx = pageCanvas.getContext("2d");
+        let offsetY = 0;
+        let page = 0;
+
+        while (offsetY < canvas.height) {
+          const sliceH = Math.min(sliceHeightPx, canvas.height - offsetY);
+          pageCanvas.height = sliceH;
+          ctx.clearRect(0, 0, pageCanvas.width, pageCanvas.height);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+          ctx.drawImage(canvas, 0, offsetY, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+          const sliceHmm = (sliceH / canvas.width) * imgWmm;
+          if (page > 0) pdf.addPage();
+          pdf.addImage(pageCanvas.toDataURL("image/jpeg", 0.95), "JPEG", margin, margin, contentW, sliceHmm, undefined, "FAST");
+          offsetY += sliceH;
+          page++;
+        }
+      }
+
+      const receiptId = document.getElementById("receiptSaleId")?.textContent?.trim() || "receipt";
+      const safeId = receiptId.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").substring(0, 80);
+      pdf.save(`${safeId}.pdf`);
+      showMessageModal(translate("pdfDownloadSuccess") || "PDF downloaded successfully.", "success");
+    } catch (err) {
+      console.error("PDF error:", err);
+      receipt.setAttribute("style", originalStyle);
+      showMessageModal(translate("pdfDownloadFailed") || "Failed to download PDF.", "error");
+    } finally {
+      downloadPdfBtn.disabled = false;
+      downloadPdfBtn.textContent = originalText;
+    }
+  };
 }
 
 // ============================================
