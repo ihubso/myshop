@@ -451,7 +451,7 @@ async function showReceiptFromData(data) {
         const qrImg = document.getElementById("receiptQRCode");
         if (qrImg) {
           const receiptId = data.receipt_id || data.id || "NEW-RCPT";
-          const viewUrl = `https://invent.suctech.store/api/?receipt=${encodeURIComponent(receiptId)}`;
+          const viewUrl = `https://invent.suctech.store/api/receipt?receipt=${encodeURIComponent(receiptId)}`;
           const qr = new QRious({ value: viewUrl, size: 400, level: "M" });
           qrImg.src = qr.toDataURL();
           qrImg.classList.remove("hidden");
