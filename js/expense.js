@@ -34,18 +34,18 @@ document.getElementById('saveExpenseBtn').onclick = async function() {
         date: date || new Date().toISOString().split('T')[0],
         category: 'general',
         username: currentUser?.username || 'Unknown',
-        business_id: currentBusinessId,
+       
         created_at: new Date().toISOString()
     };
 
-    console.log('🔍 Saving expense securely:', { description: name, amount, business_id: currentBusinessId });
+  
 
     try {
         // 🔥 SECURE INSERT: Use the secure RPC to insert the expense in ONE RLS-proof call
-        const { error } = await client.rpc('insert_expense_secure', {
+        const { error } =  await callSecureRPC('insert_expense_secure', {
             p_user_id: currentUserId,
             p_record: expense,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;

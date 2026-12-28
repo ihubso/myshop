@@ -563,15 +563,15 @@ async function saveReminder() {
             is_active: true,
             username: currentUsername,
             created_by: currentUsername,
-            business_id: currentBusinessId,
+           
             created_at: new Date().toISOString()
         };
 
         // 🔥 SECURE INSERT: Use the secure RPC to insert the reminder in ONE RLS-proof call
-        const { error } = await client.rpc('insert_reminder_secure', {
+        const { error } =  await callSecureRPC('insert_reminder_secure', {
             p_user_id: currentUserId,
             p_record: reminder,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;
@@ -650,7 +650,7 @@ async function saveEditedReminder() {
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
         // 🔥 SECURE UPDATE: Use the secure RPC to update the reminder in ONE RLS-proof call
-        const { error } = await client.rpc('update_reminder_secure', {
+        const { error } =  await callSecureRPC('update_reminder_secure', {
             p_id: currentEditingReminder.id,
             p_record: {
                 title: title,
@@ -661,7 +661,7 @@ async function saveEditedReminder() {
                 status: isActive ? 'active' : 'completed',
                 is_active: isActive
             },
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;
@@ -712,7 +712,7 @@ async function completeReminder(id) {
     const reminder = reminders.find(r => r.id === id);
     if (!reminder) return;
     
-    if (confirm(translate('confirmCompleteReminder') || 'Mark this reminder as complete?')) {
+    if (await confirmAsync(translate('confirmCompleteReminder') || 'Mark this reminder as complete?')) {
         if (typeof showLoading === 'function') showLoading();
         
         const client = getSB();
@@ -726,14 +726,14 @@ async function completeReminder(id) {
             const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
             // 🔥 SECURE UPDATE: Use the secure RPC
-            const { error } = await client.rpc('update_reminder_secure', {
+            const { error } =  await callSecureRPC('update_reminder_secure', {
                 p_id: id,
                 p_record: {
                     status: 'completed',
                     is_active: false,
                     completed_at: new Date().toISOString()
                 },
-                p_business_id: currentBusinessId
+                
             });
 
             if (error) throw error;
@@ -762,7 +762,7 @@ window.reactivateReminder = async (id) => {
     const reminder = reminders.find(r => r.id === id);
     if (!reminder) return;
     
-    if (confirm(translate('confirmReactivateReminder') || 'Reactivate this reminder?')) {
+    if (await confirmAsync(translate('confirmReactivateReminder') || 'Reactivate this reminder?')) {
         if (typeof showLoading === 'function') showLoading();
         
         const client = getSB();
@@ -776,14 +776,14 @@ window.reactivateReminder = async (id) => {
             const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
             // 🔥 SECURE UPDATE: Use the secure RPC
-            const { error } = await client.rpc('update_reminder_secure', {
+            const { error } =  await callSecureRPC('update_reminder_secure', {
                 p_id: id,
                 p_record: {
                     status: 'active',
                     is_active: true,
                     completed_at: null
                 },
-                p_business_id: currentBusinessId
+                
             });
 
             if (error) throw error;
@@ -817,7 +817,7 @@ window.deleteReminder = async (id) => {
         message = translate('confirmDeleteDisabledReminder') || 'Delete this completed reminder?';
     }
     
-    if (!confirm(message)) return;
+    if (!await confirmAsync(message)) return;
     
     const client = getSB();
     if (!client) {
@@ -829,9 +829,9 @@ window.deleteReminder = async (id) => {
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
         // 🔥 SECURE DELETE: Reuse the secure RPC we created earlier
-        const { error } = await client.rpc('delete_reminder_secure', {
+        const { error } =  await callSecureRPC('delete_reminder_secure', {
             p_id: id,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;

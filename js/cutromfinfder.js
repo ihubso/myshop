@@ -354,10 +354,10 @@ async function viewCustomerTransaction(type, id) {
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
         // 🔥 SECURE FETCH: Get transaction detail in ONE RLS-proof call
-        const { data: receiptData, error } = await client.rpc('get_transaction_detail_secure', {
+        const { data: receiptData, error } =  await callSecureRPC('get_transaction_detail_secure', {
             p_id: id,
             p_type: type,
-            p_business_id: currentBusinessId
+            
         });
 
         if (typeof hideLoading === 'function') hideLoading();
@@ -781,16 +781,6 @@ function openCustomerSearchModal() {
 
 
 
-// Helper to escape HTML
-function escapeHtml(str) {
-    if (!str) return '';
-    return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#039;');
-}
 
 async function scanAllCustomers() {
     const resultsDiv = document.getElementById('customerSearchResults');
@@ -971,9 +961,9 @@ function showCustomerNameSuggestions() {
             const searchTerm = `%${query}%`;
 
             // 🔥 SECURE FETCH: Get aggregated suggestions in ONE RLS-proof call
-            const { data: customers, error } = await client.rpc('search_customer_suggestions_secure', {
+            const { data: customers, error } =  await callSecureRPC('search_customer_suggestions_secure', {
                 p_search_term: searchTerm,
-                p_business_id: currentBusinessId
+                
             });
 
             if (error) throw error;
@@ -1038,8 +1028,8 @@ async function scanAllCustomerNamesAndPhones() {
         }
 
         // 🔥 SECURE FETCH: Get all aggregated customers in ONE RLS-proof call
-        const { data: customers, error } = await client.rpc('get_all_customers_secure', {
-            p_business_id: currentBusinessId
+        const { data: customers, error } =  await callSecureRPC('get_all_customers_secure', {
+            
         });
 
         if (error) throw error;
@@ -1077,9 +1067,9 @@ async function getCustomerTransactions(customerName) {
         }
 
         // 🔥 SECURE FETCH: Get sales and credits in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_customer_transactions_secure', {
+        const { data, error } =  await callSecureRPC('get_customer_transactions_secure', {
             p_customer_name: customerName,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;
@@ -1255,9 +1245,9 @@ async function searchCustomersAPI(query) {
         const searchTerm = `%${query}%`;
 
         // Search customer records and names from sales and credit sales.
-        const { data: customers, error } = await client.rpc('search_customer_suggestions_secure', {
+        const { data: customers, error } =  await callSecureRPC('search_customer_suggestions_secure', {
             p_search_term: searchTerm,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;

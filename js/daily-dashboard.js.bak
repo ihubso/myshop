@@ -97,9 +97,9 @@ async executedashWithRLS(callback) {
         console.log('🔐 Setting RLS context:', { userId, businessId });
 
         // 3. Set BOTH contexts
-        const { error: contextError } = await client.rpc('set_current_context', {
+        const { error: contextError } =  await callSecureRPC('set_current_context', {
             p_user_id: userId,
-            p_business_id: businessId
+           
         });
 
         if (contextError) {
@@ -132,8 +132,8 @@ async fetchAllData() {
         console.log('🔍 Fetching dashboard data securely...');
 
         // 🔥 1. SINGLE SECURE RPC CALL: Fetches stock + all relevant sales in ONE go
-        const { data: dashboardData, error } = await client.rpc('get_dashboard_data_secure', {
-            p_business_id: currentBusinessId
+        const { data: dashboardData, error } =  await callSecureRPC('get_dashboard_data_secure', {
+            
         });
 
         if (error) throw new Error(error.message);

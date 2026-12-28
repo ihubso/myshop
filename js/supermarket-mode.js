@@ -147,7 +147,7 @@ function loadAndStartHIDScanner() {
 const supermarketBtn = document.getElementById('supermarketModeBtn');
 if (supermarketBtn) {
     supermarketBtn.onclick = () => {
-        if (!checkFeatureAccess('enterprise')) return;
+        if (!checkFeatureAccess('professionaL')) return;
         openSupermarketMode();
     };
 }
@@ -183,7 +183,10 @@ function createSupermarketUI() {
             settingsBtn.setAttribute('title', 'Only admins and managers can change settings');
         }
     }
-    
+        if (settingsBtn) {
+        _boundHandlers.settings = () => showSupermarketSettings();
+        settingsBtn.addEventListener('click', _boundHandlers.settings);
+    }
     // Bind events
     bindSupermarketEvents();
 }
@@ -274,11 +277,8 @@ function bindSupermarketEvents() {
         refreshBtn.addEventListener('click', _boundHandlers.refresh);
     }
 
-    const settingsBtn = document.getElementById('supermarketSettingsBtn');
-    if (settingsBtn) {
-        _boundHandlers.settings = () => showSupermarketSettings();
-        settingsBtn.addEventListener('click', _boundHandlers.settings);
-    }
+
+
 }
 
 // ============================================
@@ -447,23 +447,29 @@ function showSupermarketSettings() {
     
     // Reset button handler
     if (resetBtn) {
-        resetBtn.addEventListener('click', async (e) => {
+        resetBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            if (confirm(translate('reset_confirm', '⚠️ Reset all supermarket settings to defaults?\n\nThis will reset:\n• Auto-add on scan: ON\n• Auto-focus input: ON\n• Enable sounds: ON\n• Auto-print receipt: OFF\n\nContinue?'))) {
-                await resetSupermarketSettings();
-                // Update checkboxes UI
-                if (autoAddCheckbox) autoAddCheckbox.checked = autoAddOnScan;
-                if (autoFocusCheckbox) autoFocusCheckbox.checked = autoFocusEnabled;
-                if (soundCheckbox) soundCheckbox.checked = soundEnabled;
-                if (autoPrintCheckbox) autoPrintCheckbox.checked = autoPrintReceipt;
-                
-                // Show success message
-                showToast(translate('settings_reset', 'Settings reset to defaults!'), 'success');
-                updateSupermarketStatus(translate('settings_reset_status', 'Settings have been reset to default values'));
-            }
+
+            showConfirmationModal(
+                translate('reset_confirm', '⚠️ Reset all supermarket settings to defaults?\n\nThis will reset:\n• Auto-add on scan: ON\n• Auto-focus input: ON\n• Enable sounds: ON\n• Auto-print receipt: OFF\n\nContinue?'),
+                async () => {
+                    await resetSupermarketSettings();
+
+                    // Update checkboxes UI
+                    if (autoAddCheckbox)   autoAddCheckbox.checked   = autoAddOnScan;
+                    if (autoFocusCheckbox) autoFocusCheckbox.checked = autoFocusEnabled;
+                    if (soundCheckbox)     soundCheckbox.checked     = soundEnabled;
+                    if (autoPrintCheckbox) autoPrintCheckbox.checked = autoPrintReceipt;
+
+                    // Show success message
+                    showToast(translate('settings_reset', 'Settings reset to defaults!'), 'success');
+                    updateSupermarketStatus(translate('settings_reset_status', 'Settings have been reset to default values'));
+                }
+                // onCancel omitted → nothing happens on "No"
+            );
         });
     }
-    
+        
     // Save button handler
     if (saveBtn) {
         saveBtn.addEventListener('click', async () => {
@@ -534,10 +540,10 @@ async function saveSupermarketSettings() {
             festiveBadgeEnabled,
         };
 
-        const { error } = await client.rpc('update_business_info_secure', {
+        const { error } =  await callSecureRPC('update_business_info_secure', {
             p_id: businessId,
             p_record: { supermarket_settings: settings },
-            p_business_id: businessId,
+
         });
 
         if (error) {
@@ -823,7 +829,7 @@ async function loadSupermarketProducts() {
             <button onclick="quickAddToCart('${escapeHtml(item.id)}', '${escapeHtml(item.name)}', ${item.price || 0})"
                 class="product-card bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-xl p-3 hover:border-purple-400 hover:shadow-lg transition-all text-left group">
                 <div class="flex items-center space-x-3">
-                    ${item.image ? `<img src="${item.image}" class="w-12 h-12 object-cover rounded-lg" onerror="this.style.display='none'">` : ''}
+                    ${item.image_url ? `<img src="${item.image_url}" class="w-12 h-12 object-cover rounded-lg" onerror="this.style.display='none'">` : ''}
                     <div class="flex-1 min-w-0">
                         <p class="font-semibold text-gray-800 dark:text-white truncate">${escapeHtml(item.name)}</p>
                         <p class="text-purple-600 font-bold">${formatCurrency(item.price || 0)}</p>
@@ -1023,11 +1029,11 @@ function removeFromCart(index) {
     updateSupermarketStatus(translate('item_removed', 'Item removed from cart'));
 }
 
-function clearSupermarketCart(skipConfirm = false) {
+  async function clearSupermarketCart(skipConfirm = false) {
     const hasItems = supermarketCart.length > 0;
 
     if (hasItems && !skipConfirm) {
-        if (!confirm(translate('clear_cart_confirm', 'Clear all items from cart?'))) return;
+        if (!await confirmAsync(translate('clear_cart_confirm', 'Clear all items from cart?'))) return;
         updateSupermarketStatus(translate('cart_cleared', 'Cart cleared'));
     }
 
@@ -1156,14 +1162,14 @@ async function supermarketCheckout() {
             // 1. Prepare Sale Record
             salesToInsert.push({
                 id: crypto.randomUUID(), // 🔥 ADD THIS: Generates a unique ID for the sale
-                business_id: currentBusinessId,
+               
                 username: username,
                 type: item.type,
                 receipt_id: transactionReceiptId,
                 product_id: stockItem.id,
                 product_name: item.name,
                 quantity: item.quantity,
-                price: item.price,
+                price: totalWithTax,
                 tax_rate: taxRate,
                 tax_amount: totalTax,
                 total_amount: totalWithTax,
@@ -1192,7 +1198,7 @@ async function supermarketCheckout() {
                     action: translate('stock_history_action', 'Item Sold (Supermarket Mode)'),
                     quantity_change: `-${item.quantity}`,
                     username: username,
-                    business_id: currentBusinessId,
+                   
                     timestamp: new Date().toISOString()
                 });
                 
@@ -1204,11 +1210,13 @@ async function supermarketCheckout() {
         // ============================================
         // ⚡ STEP 2: EXECUTE DATABASE BATCHES (1 Network Request, 100x Faster & 100% Secure)
         // ============================================
-        const { data: checkoutResult, error: checkoutError } = await client.rpc('process_supermarket_checkout', {
+       
+        const { data: checkoutResult, error: checkoutError } =  await callSecureRPC('process_supermarket_checkout', {
             p_sales: salesToInsert,
             p_stock_updates: stockUpdates.length > 0 ? stockUpdates : null,
             p_history_inserts: historyInserts.length > 0 ? historyInserts : null,
-            p_business_id: currentBusinessId
+            
+            
         });
 
         if (checkoutError) {
@@ -1711,16 +1719,7 @@ if (!data.receiptId) {
         showToast('Please allow popups to print receipts', 'error');
     }
 }
-// Helper function
-function escapeHtml(str) {
-    if (!str) return '';
-    return str
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
+
 
 // Make functions global for onclick handlers
 window.updateCartItemQty = updateCartItemQty;

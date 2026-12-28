@@ -576,7 +576,7 @@ document.getElementById('customReceiptGenerateBtn').onclick = async function() {
         createdAt: new Date().toLocaleString(),
         updatedAt: new Date().toISOString(),
         source: 'custom',
-        business_id: currentBusinessId
+        
     };
 
     // Show the receipt
@@ -596,8 +596,10 @@ async function saveCustomerReceipt(receiptData) {
         const client = getSB();
         if (!client) throw new Error('Database not connected');
 
-        const currentBusinessId = receiptData.business_id || currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
+        const currentBusinessId =  await getBusinessId() || null;
         const currentUserId = await getcurrentUserId();
+       
+
 
         const fullReceipt = {
              id: crypto.randomUUID(),
@@ -612,16 +614,17 @@ async function saveCustomerReceipt(receiptData) {
             advance_payment_amount: receiptData.advancePaymentAmount || 0,
             advance_payment_date: receiptData.advancePaymentDate || null,
             payment_type_display: receiptData.paymentTypeDisplay || 'Cash',
-            business_id: currentBusinessId,
+           
             source: receiptData.source || 'custom',
             created_at: new Date().toISOString()
         };
 
         // 🔥 SECURE INSERT: Use the secure RPC to insert the receipt in ONE RLS-proof call
-        const { data: savedReceipt, error } = await client.rpc('insert_customer_receipt_secure', {
+        const { data: savedReceipt, error } =  await callSecureRPC('insert_customer_receipt_secure', {
              p_user_id: currentUserId,
             p_record: fullReceipt,
-            p_business_id: currentBusinessId
+            
+            
         });
 
         if (error) throw error;

@@ -319,6 +319,10 @@ function enterEditMode() {
     editPriceInput.value = currentItemBeingEdited.price !== null ? Math.round(currentItemBeingEdited.price) : '';
     editQuantityLabel.textContent = `Add Quantity (Current: ${currentItemBeingEdited.quantity})`;
     editQuantityInput.placeholder = `Current: ${currentItemBeingEdited.quantity}`;
+    document.getElementById('editDescription')?.addEventListener('input', (e) => {
+    const countEl = document.getElementById('editDescCount');
+    if (countEl) countEl.textContent = e.target.value.length;
+});
     
     const editCostPriceInput = document.getElementById('editCostPrice');
     if (editCostPriceInput) {
@@ -327,6 +331,12 @@ function enterEditMode() {
             : '';
     }
     document.getElementById('editTaxRate').value = currentItemBeingEdited.taxRate || 0;
+    const editDescriptionEl = document.getElementById('editDescription');
+if (editDescriptionEl) {
+    editDescriptionEl.value = currentItemBeingEdited.description || '';
+    const countEl = document.getElementById('editDescCount');
+    if (countEl) countEl.textContent = (currentItemBeingEdited.description || '').length;
+}
     
     const editCategoryInput = document.getElementById('editCategoryInput');
     if (editCategoryInput) {
@@ -343,8 +353,8 @@ function enterEditMode() {
     
     // Handle image display
     if (currentItemBeingEdited.type === 'product') {
-        if (currentItemBeingEdited.imageUrl || currentItemBeingEdited.image) {
-            let imageUrl = currentItemBeingEdited.imageUrl || currentItemBeingEdited.image;
+        if (currentItemBeingEdited.imageUrl || currentItemBeingEdited.image_url) {
+            let imageUrl = currentItemBeingEdited.imageUrl || currentItemBeingEdited.image_url;
             if (imageUrl.startsWith('http')) {
                 editProductCurrentImage.src = imageUrl;
             } else if (imageUrl.startsWith('/')) {
@@ -472,7 +482,7 @@ async function updateItemDetails() {
         if (!itemId) throw new Error('Cannot update item: Missing item ID.');
 
         // ── 3. Upload new image (optional) ───────────────────────
-        let newImageUrl = currentItemBeingEdited.image
+        let newImageUrl = currentItemBeingEdited.image_url
                        || currentItemBeingEdited.imageUrl
                        || '';
 
@@ -508,6 +518,10 @@ async function updateItemDetails() {
         if ((currentItemBeingEdited.subcategory || '') !== newSubcategory) {
             changes.push(`Subcategory: '${currentItemBeingEdited.subcategory}' → '${newSubcategory}'`);
         }
+        const newDescription = document.getElementById('editDescription')?.value.trim() || '';
+if ((currentItemBeingEdited.description || '') !== newDescription) {
+    changes.push(`Description: ${currentItemBeingEdited.description ? 'Updated' : 'Added'}`);
+}
         if (oldBarcode !== newBarcode) {
             changes.push(`Barcode: '${oldBarcode}' → '${newBarcode}'`);
         }
@@ -522,13 +536,14 @@ async function updateItemDetails() {
         const updateData = {
             name:        newProductName,
             quantity:    newQuantity,
-            price:       newPrice,                 // null is meaningful
-            cost_price:  newCostPrice,             // null is meaningful
-            image:   newImageUrl || null,
+            price:       newPrice,
+            cost_price:  newCostPrice,
+            image_url:   newImageUrl || null,
             category:    newCategory || null,
             subcategory: newSubcategory || null,
             barcode:     newBarcode || null,
-            tax_rate:    taxRate
+            tax_rate:    taxRate,
+            description: document.getElementById('editDescription')?.value.trim() || null  // 🚨 NEW
         };
 
         Object.keys(updateData).forEach(key => {
@@ -536,12 +551,12 @@ async function updateItemDetails() {
         });
 
         // ── 6. Call secure RPC ───────────────────────────────────
-        const { data: updatedItemData, error: updateError } = await client.rpc(
+        const { data: updatedItemData, error: updateError } =  await callSecureRPC(
             'update_stock_secure',
             {
                 p_id:          itemId,
                 p_record:      updateData,
-                p_business_id: currentBusinessId
+                
             }
         );
 
@@ -579,10 +594,10 @@ async function updateItemDetails() {
                 timestamp:       now
             };
 
-            const { error: historyError } = await client.rpc('insert_stock_history_secure', {
+            const { error: historyError } =  await callSecureRPC('insert_stock_history_secure', {
                 p_user_id:     currentUserId,
                 p_record:      historyData,
-                p_business_id: currentBusinessId
+                
             });
 
             if (historyError) {
@@ -693,6 +708,7 @@ async function showItemDetailsModal(item, clickedRow = null){
         safeSetText('modalSubcategoryView', item.subcategory || '—');
         safeSetText('modalIdView', item.id);
           safeSetText('barcodeIdView', item.barcode);
+safeSetText('modalDescriptionView', item.description || 'No description');
 
         // Cost Price
         const modalCostPriceView = document.getElementById('modalCostPriceView');
@@ -704,6 +720,37 @@ async function showItemDetailsModal(item, clickedRow = null){
             modalCostPriceView.textContent = formattedCost;
         }
 
+
+// 🚨 NEW: Update storefront toggle button text
+const modalStorefrontBtn = document.getElementById('modalStorefrontBtn');
+const modalStorefrontBtnText = document.getElementById('modalStorefrontBtnText');
+if (modalStorefrontBtn && modalStorefrontBtnText) {
+    const isInStorefront = item.show_in_storefront === true;
+    modalStorefrontBtnText.textContent = isInStorefront ? 'Remove from Storefront' : 'Show in Storefront';
+    modalStorefrontBtn.className = isInStorefront
+        ? 'bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center'
+        : 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center';
+    
+    // Wire up click handler (remove old listener first)
+    modalStorefrontBtn.onclick = async () => {
+        await toggleStorefrontFromModal(item);
+    };
+}
+
+// 🚨 NEW: Update featured toggle button text
+const modalFeaturedBtn = document.getElementById('modalFeaturedBtn');
+const modalFeaturedBtnText = document.getElementById('modalFeaturedBtnText');
+if (modalFeaturedBtn && modalFeaturedBtnText) {
+    const isFeatured = item.is_featured === true;
+    modalFeaturedBtnText.textContent = isFeatured ? 'Unfeature' : 'Feature Product';
+    modalFeaturedBtn.className = isFeatured
+        ? 'bg-gradient-to-r from-slate-500 to-slate-600 hover:from-slate-600 hover:to-slate-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center'
+        : 'bg-gradient-to-r from-yellow-500 to-yellow-600 hover:from-yellow-600 hover:to-yellow-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center';
+    
+    modalFeaturedBtn.onclick = async () => {
+        await toggleFeaturedFromModal(item);
+    };
+}
         // Tax Rate
         const taxRateView = document.getElementById('modalTaxRateView');
         if (taxRateView) {
@@ -778,7 +825,7 @@ async function showItemDetailsModal(item, clickedRow = null){
         const modalNoImageViewMessage = document.getElementById('modalNoImageViewMessage');
         
         if (modalProductImageView && modalNoImageViewMessage) {
-            const imageUrl = item.imageUrl || item.image;
+            const imageUrl = item.imageUrl || item.image_url;
             
             if (item.type === 'product' && imageUrl) {
                 modalProductImageView.src = imageUrl;

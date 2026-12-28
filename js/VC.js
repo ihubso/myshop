@@ -57,7 +57,6 @@ function showUpgradeModal(currentPlan, requiredPlan) {
     document.getElementById('currentPlanText').textContent = capitalizeFirstLetter(currentPlan);
     document.getElementById('requiredPlanText').textContent = capitalizeFirstLetter(requiredPlan);
     
-    // Populate the feature list
     const featuresList = document.getElementById('upgradeFeaturesList');
     const features = PLAN_HIGHLIGHTS[requiredPlan.toLowerCase()] || [];
     
@@ -68,6 +67,8 @@ function showUpgradeModal(currentPlan, requiredPlan) {
     } else {
         featuresList.classList.add('hidden');
     }
+
+    document.body.appendChild(modal); 
 
     modal.classList.remove('hidden');
 }

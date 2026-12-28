@@ -123,8 +123,8 @@ async function loadNotifications(shouldShowSpinner = true) {
         }
 
         // 🔥 SINGLE SECURE RPC CALL: Now fetches tasks, reminders, low stock, AND notifications
-        const { data: notifData, error } = await client.rpc('get_notifications_secure', {
-            p_business_id: currentBusinessId
+        const { data: notifData, error } =  await callSecureRPC('get_notifications_secure', {
+            
         });
 
         if (error) throw new Error(error.message);
@@ -302,16 +302,16 @@ window.deleteNotification = async function(id) {
             if (typeof markNotificationAsSeen === 'function') markNotificationAsSeen(id);
         } else {
             // 🔥 Try deleting from tasks table securely
-            const { error: taskError } = await client.rpc('delete_task_secure', {
+            const { error: taskError } =  await callSecureRPC('delete_task_secure', {
                 p_id: id,
-                p_business_id: currentBusinessId
+                
             });
 
             // If not found in tasks, try reminders securely
             if (taskError) {
-                const { error: reminderError } = await client.rpc('delete_reminder_secure', {
+                const { error: reminderError } =  await callSecureRPC('delete_reminder_secure', {
                     p_id: id,
-                    p_business_id: currentBusinessId
+                    
                 });
 
                 if (reminderError) {
@@ -334,7 +334,7 @@ window.deleteNotification = async function(id) {
 };
 // Clear all notifications
 document.getElementById('clearAllNotifBtn').onclick = async function() {
-    if (confirm(translate('confirm_clear_all_notifications') || 'Are you sure you want to clear all notifications?')) {
+    if (await confirmAsync(translate('confirm_clear_all_notifications') || 'Are you sure you want to clear all notifications?')) {
         if (typeof showNotificationLoading === 'function') showNotificationLoading();
         
         try {
@@ -344,14 +344,14 @@ document.getElementById('clearAllNotifBtn').onclick = async function() {
                 const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
                 // 🔥 Delete completed reminders securely
-                const { error: reminderError } = await client.rpc('clear_completed_reminders_secure', {
-                    p_business_id: currentBusinessId
+                const { error: reminderError } =  await callSecureRPC('clear_completed_reminders_secure', {
+                    
                 });
                 if (reminderError) console.warn('Could not clear reminders:', reminderError);
 
                 // 🔥 Delete completed tasks securely
-                const { error: taskError } = await client.rpc('clear_completed_tasks_secure', {
-                    p_business_id: currentBusinessId
+                const { error: taskError } =  await callSecureRPC('clear_completed_tasks_secure', {
+                    
                 });
                 if (taskError) console.warn('Could not clear completed tasks:', taskError);
 
@@ -579,7 +579,7 @@ async function renderNotifications() {
 
         // 🔥 FIX: Image HTML with all notification types
         let imgHtml = '';
-        const itemImageUrl = n.data?.imageUrl || n.data?.image || n.data?.logo_url || n.productImage;
+        const itemImageUrl = n.data?.imageUrl || n.data?.image_url || n.data?.logo_url || n.productImage;
 
         if (isLowStock) {
             const lowStockImg = itemImageUrl ? fixPath(itemImageUrl) : "/image/out of stock.png";
@@ -1083,9 +1083,9 @@ async function fetchNotificationById(notificationId) {
             currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
         if (!currentBusinessId) return null;
 
-        const { data, error } = await client.rpc('get_notification_secure', {
+        const { data, error } =  await callSecureRPC('get_notification_secure', {
             p_notification_id: notificationId,
-            p_business_id:     currentBusinessId
+         
         });
 
         if (error) {
@@ -1158,9 +1158,9 @@ async function findSaleById(saleId) {
         if (!currentBusinessId) return null;
 
         // 🔥 SECURE FETCH: Reuse the secure RPC we already created
-        const { data, error } = await client.rpc('get_sale_by_id_secure', {
+        const { data, error } =  await callSecureRPC('get_sale_by_id_secure', {
             p_id: saleId,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) {
@@ -1223,10 +1223,10 @@ function showSaleNotificationBar(sale, user, done) {
     // Choose the best image
     let imgToUse = '/image/logo.jpg'; // Default fallback
     
-    if (sale.itemData?.imageUrl || sale.itemData?.image) {
-        imgToUse = fixPath(sale.itemData.imageUrl || sale.itemData.image);
-    } else if (sale.imageUrl || sale.image) {
-        imgToUse = fixPath(sale.imageUrl || sale.image);
+    if (sale.itemData?.imageUrl || sale.itemData?.image_url) {
+        imgToUse = fixPath(sale.itemData.imageUrl || sale.itemData.image_url);
+    } else if (sale.imageUrl || sale.image_url) {
+        imgToUse = fixPath(sale.imageUrl || sale.image_url);
     } else if (user?.photo || user?.photo_url) {
         imgToUse = fixPath(user.photo || user.photo_url);
     }
@@ -1335,9 +1335,9 @@ function showLowStockNotificationBar(notification, done) {
 
     // Choose the best image - check both camelCase and snake_case
     const itemImageUrl = notification.itemData?.imageUrl || 
-                         notification.itemData?.image ||
+                         notification.itemData?.image_url ||
                          notification.imageUrl ||
-                         notification.image;
+                         notification.image_url;
 
     const realImg = itemImageUrl ? fixPath(itemImageUrl) : "/image/out of stock.png";
 

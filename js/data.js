@@ -332,6 +332,12 @@ const warrantyDurationInput = document.getElementById('warrantyDurationInput');
        const startDateEl = document.getElementById('weeklySalesStartDate');
     const endDateEl = document.getElementById('weeklySalesEndDate');
     const toggleThemeBtn = document.getElementById('toggleThemeBtn');
+        const btnedtto = document.getElementById('customReceiptsBtn');
+    if (btnedtto) {
+        btnedtto.addEventListener('click', openCustomReceiptsList);
+    }
+
+
     let nightMode = true;
 
 
@@ -418,4 +424,30 @@ function fixImagePath(path) {
     
     // Local assets - return as-is (works in browser context)
     return path;
+}
+// 🚨 Listen for update signals from the /update/ page
+if ('BroadcastChannel' in window) {
+    const updateChannel = new BroadcastChannel('app_update');
+    updateChannel.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'RELOAD_SHOP') {
+            console.log('🔄 Received update signal, reloading shop...');
+            const url = new URL(window.location.href);
+            url.searchParams.set('updated', '1');
+            window.location.href = url.toString();
+        }
+    });
+}
+
+const updatedUrl = new URL(window.location.href);
+if (updatedUrl.searchParams.get('updated') === '1') {
+    updatedUrl.searchParams.delete('updated');
+    window.history.replaceState(window.history.state, '', updatedUrl.toString());
+
+    window.setTimeout(() => {
+        if (typeof showToast === 'function') {
+            showToast('✅ App successfully updated!', 'success');
+        } else if (typeof showMessageModal === 'function') {
+            showMessageModal('✅ App successfully updated!');
+        }
+    }, 0);
 }

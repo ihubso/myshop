@@ -41,8 +41,8 @@ async function loadCurrentBusinessInfoForSettings() {
     if (!client || !businessId) return businessInfo;
 
     // 🔥 Use the secure fetch function
-    const { data, error } = await client.rpc('get_business_info_secure', {
-        p_business_id: businessId
+    const { data, error } =  await callSecureRPC('get_business_info_secure', {
+       
     });
 
     if (error) {
@@ -289,10 +289,10 @@ console.log('💾 Saving festive_badge_enabled =', supabaseData.festive_badge_en
 
            if (businessInfo?.id || currentBusinessId) {
             // 🔥 SECURE UPDATE
-            const { data: updatedData, error } = await client.rpc('update_business_info_secure', {
+            const { data: updatedData, error } =  await callSecureRPC('update_business_info_secure', {
                 p_id: currentBusinessId,
                 p_record: supabaseData,
-                p_business_id: currentBusinessId
+                
             });
             saveError = error;
             // ✅ CORRECT: Supabase already parsed the jsonb return into a JS object!
@@ -300,9 +300,9 @@ console.log('💾 Saving festive_badge_enabled =', supabaseData.festive_badge_en
             savedId = currentBusinessId;
         } else {
             // 🔥 SECURE INSERT (Fallback)
-            const { data: insertedData, error } = await client.rpc('insert_business_info_secure', {
+            const { data: insertedData, error } =  await callSecureRPC('insert_business_info_secure', {
                 p_record: supabaseData,
-                p_business_id: currentBusinessId
+                
             });
             saveError = error;
             // ✅ CORRECT: No JSON.parse needed!
@@ -390,13 +390,6 @@ if (currencySelector) {
             currencysigns = currencySymbols[currentCurrency] || 'FCFA';   // ✅ Fixed: get symbol, not code
             localStorage.setItem('currency', currentCurrency);
             localStorage.setItem('currencysigns', currencysigns);
-            updateCurrencyLabels();
-            renderStock();
-            renderSales();
-            drawWeeklySalesChart();
-            drawMonthlySalesChart();
-            calculateProfitLoss();
-
             businessInfo.currency = currentCurrency;
             await saveBusinessSettings();
             showMessageModal(translate('currency_changed_to') + currentCurrency + currencysigns);

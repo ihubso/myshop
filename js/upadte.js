@@ -17,72 +17,6 @@ function launchStoreRating() {
     closeRatingModal();
 }
 
-async function verifyDeviceAuthorization(businessId) {
-    if (!businessId) {
-        return { 
-            authorized: false, 
-            message: '❌ No business ID found. Please login again.' 
-        };
-    }
-
-    try {
-        const fingerprint = await getDeviceFingerprint();
-        const result = await callAuthFunction('verify_device', {
-            businessId: businessId,
-            deviceFingerprint: fingerprint
-        });
-
-        if (!result.success) {
-            return { 
-                authorized: false, 
-                message: result.data?.error || '❌ Device verification failed.' 
-            };
-        }
-
-        if (result.data.deviceLimit) {
-            return {
-                authorized: false,
-                message: `
-                    🚫 <strong>Device Limit Reached!</strong><br><br>
-                    Your plan allows <strong>${result.data.maxDevices}</strong> devices.<br><br>
-                    <button onclick="forceLogoutAllDevices()" class="btn btn-danger">Log Out All Devices</button>
-                `
-            };
-        }
-
-        return { 
-            authorized: true, 
-            data: result.data 
-        };
-
-    } catch (error) {
-        console.error('❌ Device verification error:', error);
-        return { 
-            authorized: false, 
-            message: '❌ Could not verify device. Please try again.' 
-        };
-    }
-}
-function validateLicenseStatus(businessInfo) {
-    if (!businessInfo) return false;
-    
-    const status = String(businessInfo.license_status || '').toLowerCase();
-    const plan = businessInfo.license_plan || 'starter';
-    const expiresAt = businessInfo.license_expires_at ? new Date(businessInfo.license_expires_at) : null;
-    const now = new Date();
-
-    const validStatus = status === 'active' || status === 'trial' || status === 'trialing';
-
-    if (validStatus) {
-        if (expiresAt && expiresAt < now) {
-            console.warn('⏰ License expired');
-            return false;
-        }
-        return true;
-    }
-
-    return false;
-}
 
 function checkRatingTrigger() {
     console.log("Checking if rating/feedback prompt should be shown...");
@@ -249,28 +183,10 @@ document.addEventListener('DOMContentLoaded', async function() {
         if (toggleThemeBtn) toggleThemeBtn.textContent = translate('light_mode') || '☀️ Light Mode';
         window.nightMode = true;
         sessionStorage.setItem('nightMode', '1');
-if (user && businessInfoData) {
-    const existingParams = new URLSearchParams(window.location.search);
 
-    // 🔒 Only non-identifying navigation params go in the URL.
-    const urlParams = new URLSearchParams({
-        lang: window.currentLanguage || 'en',
-        business: (businessName || 'shop').toLowerCase().replace(/\s+/g, '-')
-    });
+   
+    document.title = `StocksalesApp`;
 
-    // Preserve params that carry actual navigation intent
-    const paramsToKeep = [
-        'open_receipt', 'from', 'skip', 'action',
-        'return_to', 'activated', 'reference', 'trxref'
-    ];
-    paramsToKeep.forEach(key => {
-        if (existingParams.has(key)) urlParams.set(key, existingParams.get(key));
-    });
-
-    const newUrl = `/shop/?${urlParams.toString()}`;
-    window.history.replaceState({}, document.title, newUrl);
-    document.title = `StocksalesApp -> ${businessName} | ${username} (${userRole})`;
-}
 
     } catch (error) {
         console.error('❌ Error loading initial data:', error);

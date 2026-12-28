@@ -89,105 +89,114 @@ class UnifiedDashboard {
         console.log("UnifiedDashboard stopped and styles removed.");
     }
 
-// ----------------------------------------------------------------------
-// Data Fetching (Parallel)
-// ----------------------------------------------------------------------
-async executedashWithRLS(callback) {
-    try {
-        const client = getSB();
-        if (!client) throw new Error('Database not connected');
-        
-        // 1. Get User ID
-        const userId = await getcurrentUserId();
-        if (!userId) throw new Error('No current user ID available');
 
-        // 2. Get Business ID
-        const businessId = await getBusinessId();
-        if (!businessId) throw new Error('No current business ID available');
-
-        console.log('🔐 Setting RLS context:', { userId, businessId });
-
-        // 3. Set BOTH contexts
-        const { error: contextError } = await client.rpc('set_current_context', {
-            p_user_id: userId,
-            p_business_id: businessId
-        });
-
-        if (contextError) {
-            console.error('❌ Failed to set RLS context:', contextError);
-            throw contextError;
-        }
-
-        console.log('✅ RLS context set successfully');
-        return await callback(client);
-
-    } catch (error) {
-        console.error('❌ RLS operation failed:', error);
-        throw error;
-    }
-}
 async fetchAllData() {
     try {
-        const client = getSB();
-        if (!client) throw new Error('Database not connected');
+        console.log("🔐 Fetching dashboard through authenticated session...");
 
-        const currentBusinessId = (typeof currentUser !== 'undefined' && currentUser?.business_id) || 
-                                  (typeof businessInfo !== 'undefined' && businessInfo?.id) || 
-                                  null;
+        // The gateway obtains user_id and business_id from sessionToken.
+        const { data: dashboardData, error } = await callSecureRPC(
+            "get_dashboard_data_secure",
+            {}
+        );
 
-        if (!currentBusinessId) {
-            console.warn('⚠️ No business ID found, cannot load dashboard data.');
-            return this.getEmptyDashboardData();
+        if (error) {
+            console.error("❌ Dashboard RPC failed:", error);
+            throw new Error(error.message || "Dashboard request failed");
         }
 
-        console.log('🔍 Fetching dashboard data securely...');
+        if (!dashboardData || typeof dashboardData !== "object") {
+            throw new Error("Invalid dashboard response");
+        }
 
-        // 🔥 1. SINGLE SECURE RPC CALL: Fetches stock + all relevant sales in ONE go
-        const { data: dashboardData, error } = await client.rpc('get_dashboard_data_secure', {
-            p_business_id: currentBusinessId
+        if (!Array.isArray(dashboardData.stock)) {
+            throw new Error("Dashboard response is missing stock array");
+        }
+
+        if (!Array.isArray(dashboardData.sales)) {
+            throw new Error("Dashboard response is missing sales array");
+        }
+
+        const stock = dashboardData.stock;
+        const allSales = dashboardData.sales;
+
+        console.log("✅ Dashboard RPC response:", {
+            stockCount: stock.length,
+            salesCount: allSales.length
         });
 
-        if (error) throw new Error(error.message);
+        // Filter sales locally.
+        const filterSales = (start, end) => {
+            return allSales.filter(sale => {
+                if (!sale.date_sold) return false;
 
-        // Supabase automatically parses the jsonb return
-        const stock = dashboardData.stock || [];
-        const allSales = dashboardData.sales || [];
+                const ds = String(sale.date_sold).slice(0, 10);
+                return ds >= start && ds <= end;
+            });
+        };
 
-        // 2. Helper function to filter the single sales array (Replaces 6 network calls!)
-  const filterSales = (start, end) => {
-    return allSales.filter(sale => {
-        if (!sale.date_sold) return false;
-        // Normalize in case DB sends a timestamp string
-        const ds = String(sale.date_sold).slice(0, 10);
-        return ds >= start && ds <= end;
-    });
-};
-
-        // 3. Calculate date ranges
+        // Date ranges.
         const today = new Date().toISOString().slice(0, 10);
-        const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const yesterday = new Date(Date.now() - 86400000)
+            .toISOString().slice(0, 10);
+
         const startOfWeek = this.getOffsetDate(-6);
         const lastWeekSameDay = this.getOffsetDate(-7);
+
         const now = new Date();
 
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-        const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
-        const startOfPrevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().slice(0, 10);
-        const endOfPrevMonth = new Date(now.getFullYear(), now.getMonth(), 0).toISOString().slice(0, 10);
+        const startOfMonth = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            1
+        ).toISOString().slice(0, 10);
 
-        // 4. Filter sales locally (Lightning fast, zero network latency)
+        const endOfMonth = new Date(
+            now.getFullYear(),
+            now.getMonth() + 1,
+            0
+        ).toISOString().slice(0, 10);
+
+        const startOfPrevMonth = new Date(
+            now.getFullYear(),
+            now.getMonth() - 1,
+            1
+        ).toISOString().slice(0, 10);
+
+        const endOfPrevMonth = new Date(
+            now.getFullYear(),
+            now.getMonth(),
+            0
+        ).toISOString().slice(0, 10);
+
+        // Local filtering.
         const todaySales = filterSales(today, today);
         const yesterdaySales = filterSales(yesterday, yesterday);
         const weekSales = filterSales(startOfWeek, today);
-        const lastWeekSameDaySales = filterSales(lastWeekSameDay, lastWeekSameDay);
-        const currMonthSales = filterSales(startOfMonth, endOfMonth);
-        const prevMonthSales = filterSales(startOfPrevMonth, endOfPrevMonth);
 
-        // 5. Process and return data (Your existing logic remains untouched)
+        const lastWeekSameDaySales = filterSales(
+            lastWeekSameDay,
+            lastWeekSameDay
+        );
+
+        const currMonthSales = filterSales(
+            startOfMonth,
+            endOfMonth
+        );
+
+        const prevMonthSales = filterSales(
+            startOfPrevMonth,
+            endOfPrevMonth
+        );
+
+        // Process dashboard statistics.
         const dailyStats = {
             today: this.processStats(todaySales, stock),
             yesterday: this.processStats(yesterdaySales, stock),
-            lastWeekSameDay: this.processStats(lastWeekSameDaySales, stock),
+            lastWeekSameDay: this.processStats(
+                lastWeekSameDaySales,
+                stock
+            ),
             recent: todaySales.slice(-6).reverse(),
             weekTrend: weekSales
         };
@@ -196,28 +205,24 @@ async fetchAllData() {
             current: this.calculateMonthlyTotals(currMonthSales, stock),
             previous: this.calculateMonthlyTotals(prevMonthSales, stock),
             salesData: currMonthSales,
-            monthName: now.toLocaleString('default', { month: 'long' })
+            monthName: now.toLocaleString("default", {
+                month: "long"
+            })
         };
-
-        const stockHealth = this.calculateStockHealth(stock);
-        const velocity = this.calculateSalesVelocity(weekSales, stock);
-        const topProducts = this.getTopProducts(weekSales);
-        const peakHours = this.getPeakHoursData(weekSales);
 
         return {
             daily: dailyStats,
             monthly: monthlyStats,
-            stock: stock,
-            stockHealth: stockHealth,
-            velocity: velocity,
-            topProducts: topProducts,
-            peakHours: peakHours
+            stock,
+            stockHealth: this.calculateStockHealth(stock),
+            velocity: this.calculateSalesVelocity(weekSales, stock),
+            topProducts: this.getTopProducts(weekSales),
+            peakHours: this.getPeakHoursData(weekSales)
         };
 
     } catch (error) {
-        // 🔥 6. Graceful fallback: Prevents the entire UI from crashing
-        console.error('❌ Critical error in fetchAllData:', error);
-        return this.getEmptyDashboardData();
+        console.error("❌ Critical dashboard loading error:", error);
+        throw error;
     }
 }
 
@@ -1311,13 +1316,12 @@ async persistDashboardPreferences() {
         compactNumbers: this.state.compactNumbers,
     };
 
-    // Route through db-rpc (the proxy already intercepts update_business_info_secure)
-    const { error } = await client.rpc('update_business_info_secure', {
-        p_id: businessId,
+    const { error } =  await callSecureRPC('update_business_info_secure', {
+        
         p_record: {
             dashboard_preferences: prefs,
         },
-        p_business_id: businessId,   // proxy will force this from the session
+       
     });
 
     if (error) {

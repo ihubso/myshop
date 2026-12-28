@@ -27,8 +27,7 @@ window.openRefundModal = async function(saleId) {
 
     const sale = sales.find(s => s.id === saleId);
     if (!sale) return;
-    
-    // ========== CHECK FOR CREDIT PAYMENT ==========
+ 
     const paymentType = sale.paymentType || sale.payment_type || 'Cash';
     const isCreditPayment = paymentType === 'Cash (Credit)' || 
                            paymentType === 'Credit Payment' || 
@@ -72,7 +71,7 @@ window.submitRefund = async function() {
     const isExchange = document.getElementById('isExchangeCheckbox')?.checked;
     const exchangeProductName = document.getElementById('exchangeSearchInput')?.value.trim();
     const extraPayment = parseFloat(document.getElementById('exchangeExtraPaymentInput')?.value || 0);
-    
+
     if (!currentRefundSale) {
         showMessageModal(translations[currentLanguage]?.no_sale_selected_refund || 'No sale selected for refund.');
         return;
@@ -99,7 +98,7 @@ window.submitRefund = async function() {
         showMessageModal(translations[currentLanguage]?.sale_already_refunded || 'This sale is already a refund and cannot be refunded again.');
         return;
     }
-    
+
     // Exchange validation
     let exchangeItem = null;
     if (isExchange) {
@@ -107,92 +106,25 @@ window.submitRefund = async function() {
             showMessageModal(translations[currentLanguage]?.select_exchange_product || 'Please select the product to exchange with.');
             return;
         }
-       
-  exchangeItem = getSelectedExchangeItem('exchangeSearchInput');
-
-if (!exchangeItem) {
-    showMessageModal(
-        (translations[currentLanguage]?.exchange_item_not_found ||
-         'Exchange item not found') + `: "${exchangeProductName}"`
-    );
-    return;
-}
-
-const availableQty = Number(exchangeItem.quantity) || 0;
-if (availableQty < qty) {
-    showMessageModal(
-        (translations[currentLanguage]?.exchange_insufficient_stock ||
-         'Not enough stock') +
-        `: "${exchangeItem.name}" has only ${availableQty}, you need ${qty}.`
-    );
-    return;
-}
-    }
-
-    // ========== HELPER: Find stock by name or ID ==========
-    const idFields = ['productId', 'stockId', 'itemId', 'productID', 'stockID', 'itemID', 'id'];
-    function findStockItemByNameOrID(name, saleData = null, isExchangeSearch = false) {
-        if (!name || !stock || !Array.isArray(stock)) return null;
-        const cleanName = name.trim().toLowerCase().replace(/\s+/g, ' ');
-        
-        if (saleData && !isExchangeSearch) {
-            for (const idField of idFields) {
-                if (saleData[idField]) {
-                    const found = stock.find(item => item.id === saleData[idField]);
-                    if (found) return found;
-                }
-            }
+        exchangeItem = getSelectedExchangeItem('exchangeSearchInput');
+        if (!exchangeItem) {
+            showMessageModal(
+                (translations[currentLanguage]?.exchange_item_not_found || 'Exchange item not found') + `: "${exchangeProductName}"`
+            );
+            return;
         }
-        
-        return stock.find(item => {
-            if (!item.name) return false;
-            const itemName = item.name.trim().toLowerCase().replace(/\s+/g, ' ');
-            return itemName === cleanName || itemName.includes(cleanName) || cleanName.includes(itemName);
-        });
+        const availableQty = Number(exchangeItem.quantity) || 0;
+        if (availableQty < qty) {
+            showMessageModal(
+                (translations[currentLanguage]?.exchange_insufficient_stock || 'Not enough stock') +
+                `: "${exchangeItem.name}" has only ${availableQty}, you need ${qty}.`
+            );
+            return;
+        }
     }
 
     if (typeof showLoading === 'function') showLoading();
     if (typeof closeRefundModal === 'function') closeRefundModal();
-
-    // ========== FIND STOCK ITEM ==========
-    console.group('🔍 STOCK ITEM SEARCH');
-    console.log('Looking for:', productName);
-    
-    let stockItem = null;
-    let foundBy = '';
-    
-    // STEP 1: ID-based lookup
-    for (const idField of idFields) {
-        if (currentRefundSale[idField]) {
-            stockItem = stock.find(item => item.id === currentRefundSale[idField]);
-            if (stockItem) { foundBy = `ID: ${idField}`; break; }
-        }
-    }
-    
-    // STEP 2: Embedded stock object
-    if (!stockItem && currentRefundSale.stockItem?.id) {
-        stockItem = stock.find(item => item.id === currentRefundSale.stockItem.id);
-        if (stockItem) foundBy = 'Embedded stockItem';
-    }
-    
-    // STEP 3: Name matching
-    if (!stockItem) {
-        stockItem = findStockItemByNameOrID(productName, currentRefundSale);
-        if (stockItem) foundBy = 'Name matching';
-    }
-    
-    console.log('Found:', stockItem?.name, '| By:', foundBy);
-    console.groupEnd();
-    
-    if (stockItem && stockItem.name !== productName) {
-        productName = stockItem.name;
-    }
-
-    // Track UI update states
-    let returnedItemUpdated = false;
-    let exchangedItemUpdated = false;
-    let returnedItemName = productName;
-    let exchangedItemName = exchangeProductName;
 
     try {
         const client = getSB();
@@ -202,136 +134,111 @@ if (availableQty < qty) {
         const currentUserId = await getcurrentUserId();
         const now = new Date().toISOString();
 
-        // ========== 1. SAVE REFUND SALE USING SECURE RPC ==========
-        console.log('📝 Saving refund sale...');
-        const refundSaleData = {
-            id: crypto.randomUUID(),
-            product_name: isExchange ? `Exchange: ${productName} → ${exchangeProductName}` : productName,
-            quantity: -qty,
-            price: -Math.abs(refundPrice),
-            total_amount: -Math.abs(refundPrice * qty),
-            date_sold: new Date().toISOString().slice(0, 10),
-            payment_type: isExchange ? 'Exchange' : 'Refund',
-            refund_of: currentRefundSale.id,
+
+        console.log('📝 Processing refund server-side...');
+        const refundData = {
+            original_sale_id: currentRefundSale.id,
+            product_name: productName,
+            quantity: qty,
+            price: refundPrice,
             refund_reason: isExchange
                 ? `Item exchanged: ${productName} → ${exchangeProductName}${extraPayment > 0 ? ` (+${extraPayment} ${currentCurrency || 'FCFA'} extra)` : ''}`
                 : reason,
-            username: username,
-            exchange_with: isExchange ? exchangeProductName : null,
+            payment_type: isExchange ? 'Exchange' : 'Refund',
+            exchange_product_name: isExchange ? exchangeProductName : null,
+            exchange_product_id: isExchange ? exchangeItem?.id : null,
+            exchange_quantity: isExchange ? qty : 0,
             extra_paid: isExchange ? extraPayment : 0,
-            product_id: stockItem?.id || null,
-            exchange_product_id: exchangeItem?.id || null,
-            business_id: currentBusinessId,
-            metadata: { searchMethod: foundBy, originalProductName: currentRefundSale.productName || currentRefundSale.product_name, matchedProductName: productName, stockItemId: stockItem?.id, exchangeItemId: exchangeItem?.id },
-            created_at: now
+            username: username,
+            date_refunded: new Date().toISOString().slice(0, 10)
         };
 
-        const { error: saleError } = await client.rpc('insert_sale_secure', {
+        const { data: refundResult, error: refundError } =  await callSecureRPC('insert_refund_secure', {
             p_user_id: currentUserId,
-            p_record: refundSaleData,
-            p_business_id: currentBusinessId
+            p_record: refundData,
+            
         });
 
-        if (saleError) throw new Error('Failed to save refund sale: ' + saleError.message);
-        console.log('✅ Refund sale saved');
+        if (refundError) throw new Error('Failed to save refund: ' + refundError.message);
+        console.log('✅ Refund record saved + original sale updated:', refundResult);
 
-        // ========== 2. UPDATE STOCK FOR RETURNED ITEM USING SECURE RPC ==========
+        // ========== 2. UPDATE STOCK FOR RETURNED ITEM ==========
+        // Find the stock item based on the original sale's product_id or name
+        let stockItem = null;
+        if (currentRefundSale.product_id) {
+            stockItem = stock.find(item => item.id === currentRefundSale.product_id);
+        }
+        if (!stockItem) {
+            stockItem = stock.find(item => 
+                item.name && item.name.toLowerCase().trim() === productName.toLowerCase().trim()
+            );
+        }
+
+        let returnedItemUpdated = false;
         if (stockItem) {
             const oldQuantity = parseFloat(stockItem.quantity) || 0;
             const newQuantity = oldQuantity + qty;
-            
             stockItem.quantity = newQuantity;
             returnedItemUpdated = true;
-            returnedItemName = stockItem.name;
-            
-            const { error: stockError } = await client.rpc('update_stock_secure', {
+
+            const { error: stockError } =  await callSecureRPC('update_stock_secure', {
                 p_id: stockItem.id,
                 p_record: { quantity: newQuantity },
-                p_business_id: currentBusinessId
+                
             });
 
             if (stockError) throw new Error('Failed to update returned stock: ' + stockError.message);
-            
-            // Record stock history securely
-            await client.rpc('insert_stock_history_secure', {
-                 p_user_id: currentUserId,
+
+             await callSecureRPC('insert_stock_history_secure', {
+                p_user_id: currentUserId,
                 p_record: {
                     item_name: stockItem.name,
                     action: isExchange ? 'Item Exchanged (Returned to Stock)' : 'Item Refunded',
                     quantity_change: `+${qty}`,
                     username: username,
-                    business_id: currentBusinessId,
+                   
                     timestamp: now
                 },
-                p_business_id: currentBusinessId
+                
             });
-            
-            console.log(`✅ Stock updated: ${stockItem.name} ${oldQuantity} → ${newQuantity}`);
-        } else {
-            console.warn(`⚠️ Stock item "${productName}" not found`);
+
+            console.log(`✅ Returned stock updated: ${stockItem.name} ${oldQuantity} → ${newQuantity}`);
         }
 
-        // ========== 3. UPDATE STOCK FOR EXCHANGED ITEM USING SECURE RPC ==========
+        // ========== 3. UPDATE STOCK FOR EXCHANGED ITEM ==========
+        let exchangedItemUpdated = false;
         if (isExchange && exchangeItem) {
             const oldExchangeQty = parseFloat(exchangeItem.quantity) || 0;
             const newExchangeQty = oldExchangeQty - qty;
-            
             exchangeItem.quantity = newExchangeQty;
             exchangedItemUpdated = true;
-            exchangedItemName = exchangeItem.name;
-            
-            const { error: exchError } = await client.rpc('update_stock_secure', {
+
+            const { error: exchError } =  await callSecureRPC('update_stock_secure', {
                 p_id: exchangeItem.id,
                 p_record: { quantity: newExchangeQty },
-                p_business_id: currentBusinessId
+                
             });
 
             if (exchError) throw new Error('Failed to update exchanged stock: ' + exchError.message);
-            
-            await client.rpc('insert_stock_history_secure', {
-                 p_user_id: currentUserId,
+
+             await callSecureRPC('insert_stock_history_secure', {
+                p_user_id: currentUserId,
                 p_record: {
-                     id: crypto.randomUUID(),
+                    id: crypto.randomUUID(),
                     item_name: exchangeItem.name,
                     action: 'Item Exchanged (Given to Customer)',
                     quantity_change: `-${qty}`,
                     username: username,
-                    business_id: currentBusinessId,
+                   
                     timestamp: now
                 },
-                p_business_id: currentBusinessId
+                
             });
-                        
+
             console.log(`✅ Exchange stock updated: ${exchangeItem.name} ${oldExchangeQty} → ${newExchangeQty}`);
         }
 
-        // ========== 4. RECORD EXTRA PAYMENT USING SECURE RPC ==========
-        if (isExchange && extraPayment > 0) {
-            const extraPaymentData = {
-                 id: crypto.randomUUID(),
-                product_name: `Extra payment: ${productName} → ${exchangeProductName}`,
-                quantity: 1,
-                price: extraPayment,
-                total_amount: extraPayment,
-                date_sold: new Date().toISOString().slice(0, 10),
-                payment_type: 'Exchange Extra',
-                username: username,
-                business_id: currentBusinessId,
-                is_exchange_extra: true,
-                created_at: now
-            };
-
-            const { error: extraError } = await client.rpc('insert_sale_secure', {
-                p_user_id: currentUserId,
-                p_record: extraPaymentData,
-                p_business_id: currentBusinessId
-            });
-
-            if (extraError) throw new Error('Failed to record extra payment: ' + extraError.message);
-            console.log('✅ Extra payment recorded');
-        }
-
-        // ========== 5. REFRESH DATA ==========
+        // ========== 4. REFRESH DATA ==========
         try {
             const yearToLoad = typeof year !== 'undefined' ? year : new Date().getFullYear();
             await Promise.all([
@@ -343,21 +250,21 @@ if (availableQty < qty) {
             console.warn('Refresh error:', refreshErr);
         }
 
-        // ========== 6. SUCCESS MESSAGE ==========
+        // ========== 5. SUCCESS MESSAGE ==========
         let successMessage = `✅ ${isExchange ? 'EXCHANGE' : 'REFUND'} PROCESSED!\n\n`;
         successMessage += `📋 Item: ${productName}\n`;
         successMessage += `📋 Quantity: ${qty}\n`;
         successMessage += `📋 Amount: ${typeof formatCurrency === 'function' ? formatCurrency(refundPrice) : refundPrice}\n`;
-        
+
         if (isExchange) {
             successMessage += `🔄 Exchanged to: ${exchangeProductName}\n`;
             if (extraPayment > 0) successMessage += `💰 Extra: ${extraPayment}\n`;
         }
-        
+
         successMessage += `\n📦 Stock:\n`;
-        successMessage += returnedItemUpdated ? `✅ ${returnedItemName}: +${qty}\n` : `⚠️ Stock not updated\n`;
+        successMessage += returnedItemUpdated ? `✅ ${productName}: +${qty}\n` : `⚠️ Stock not updated\n`;
         if (isExchange) {
-            successMessage += exchangedItemUpdated ? `✅ ${exchangedItemName}: -${qty}\n` : `⚠️ Exchange stock not updated\n`;
+            successMessage += exchangedItemUpdated ? `✅ ${exchangeProductName}: -${qty}\n` : `⚠️ Exchange stock not updated\n`;
         }
 
         if (typeof hideLoading === 'function') hideLoading();
@@ -415,7 +322,7 @@ function isRefundValid(saleDateString) {
 }
 
 async function renderRefundHistoryModal() {
-      history.pushState({ view: 'sales', subsection: 'refundHistory' }, '', window.location.href);
+    history.pushState({ view: 'sales', subsection: 'refundHistory' }, '', window.location.href);
     window.currentSalesSubsection = 'refundHistory';
     const tbody = document.getElementById('refundHistoryTableBody');
     const noMsg = document.getElementById('noRefundMessage');
@@ -427,7 +334,7 @@ async function renderRefundHistoryModal() {
     let startDateStr = startDateInput.value;
     let endDateStr = endDateInput.value;
 
-    // 🗓️ If no dates selected, default to TODAY
+    // Default to today if no dates
     if (!startDateStr && !endDateStr) {
         const today = new Date();
         const yyyy = today.getFullYear();
@@ -440,102 +347,60 @@ async function renderRefundHistoryModal() {
         endDateInput.value = todayStr;
     }
 
-    // 🎯 Use applySalesFilter to load sales data for the selected date range
     showLoading();
-if (isCancelled) return;
+
     try {
-        await loadSales(startDateStr, endDateStr);
-    } catch (error) {
-        console.error(translations[currentLanguage]?.failed_load_sales_refund_history || "Failed to load sales for refund history:", error);
-        showMessageModal(translations[currentLanguage]?.error_loading_sales_data || "Error loading sales data. Please try again.");
-                       const checkInterval = setInterval(() => {
-            checkCancelled();
-        }, 100);
-          resetCancellation();
-        clearInterval(checkInterval);
-        
+        const client = getSB();
+        const businessId = await getBusinessId();
 
-        checkCancelled();
-        
-        hideLoading();
-        return;
-    }
-                   const checkInterval = setInterval(() => {
-            checkCancelled();
-        }, 100);
-          resetCancellation();
-        clearInterval(checkInterval);
-        
-
-        checkCancelled();
-        
-        hideLoading();
-
-    // Filter refunds from sales
-    let refunds = sales.filter(sale => 
-        sale.paymentType === 'Refund' || sale.paymentType === 'Exchange'
-    );
-
-    // Additional date filtering (in case loadSales doesn't filter properly)
-    if (startDateStr || endDateStr) {
-        const start = startDateStr ? new Date(startDateStr) : null;
-        const end = endDateStr ? new Date(endDateStr) : null;
-        if (end) end.setHours(23, 59, 59, 999);
-
-        refunds = refunds.filter(refund => {
-            const refundDate = new Date(refund.dateSold || refund.timestamp);
-            return (
-                (!isNaN(refundDate.getTime())) &&
-                (!start || refundDate >= start) &&
-                (!end || refundDate <= end)
-            );
+        // 🚨 Fetch from the new refunds table
+        const { data: refunds, error } =  await callSecureRPC('get_refunds_list_secure', {
+            p_start_date: startDateStr,
+            p_end_date: endDateStr
         });
+
+        if (error) throw error;
+
+        const refundList = Array.isArray(refunds) ? refunds : [];
+
+        // Clear table
+        tbody.innerHTML = '';
+
+        if (refundList.length === 0) {
+            noMsg.classList.remove('hidden');
+            noMsg.textContent = translations[currentLanguage]?.no_refunds_found || 'No refunds found for selected period';
+        } else {
+            noMsg.classList.add('hidden');
+        }
+
+        refundList.forEach(refund => {
+            const isExchange = refund.payment_type === 'Exchange';
+            const tr = document.createElement('tr');
+            tr.className = 'hover:bg-gray-50';
+
+            const reasonText = refund.refund_reason || 'No reason given';
+
+            tr.innerHTML = `
+                <td class="px-4 py-2 border">${refund.product_name || '-'}</td>
+                <td class="px-4 py-2 text-center border">${refund.quantity || 0}</td>
+                <td class="px-4 py-2 text-right border">${formatCurrency(refund.price || 0)}</td>
+                <td class="px-4 py-2 border">${reasonText}</td>
+                <td class="px-4 py-2 border">${refund.date_refunded || 'N/A'}</td>
+                <td class="px-4 py-2 text-xs font-mono border">${refund.original_sale_id || '—'}</td>
+                <td class="px-4 py-2 border">${refund.original_sale_date || '—'}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+
+        openRefundHistoryModal();
+        translateUI();
+
+    } catch (error) {
+        console.error('Failed to load refunds:', error);
+        showMessageModal(translations[currentLanguage]?.error_loading_refunds || "Error loading refund history.");
+    } finally {
+        hideLoading();
     }
-
-    // 🧹 Clear table first
-    tbody.innerHTML = '';
-
-    if (refunds.length === 0) {
-        noMsg.classList.remove('hidden');
-        noMsg.textContent = translations[currentLanguage]?.no_refunds_found || 'No refunds found for selected period';
-    } else {
-        noMsg.classList.add('hidden');
-    }
-    
-    refunds.forEach(refund => {
-        const originalSale = sales.find(s => s.id === refund.refundOf);
-        const origSaleId = originalSale ? originalSale.id : '—';
-        const origSaleDate = originalSale ? originalSale.dateSold : '—';
-
-        const isExchange = refund.paymentType === 'Exchange';
-        const displayName = isExchange && refund.productName.includes(translations[currentLanguage]?.exchange_prefix || 'Exchange:')
-            ? refund.productName.split('→')[1]?.trim() || refund.productName
-            : refund.productName;
-        
-        const tr = document.createElement('tr');
-        tr.className = 'hover:bg-gray-50';
-        
-        const reasonText = refund.paymentType === 'Exchange' 
-            ? `🔄 ${refund.refundReason || (translations[currentLanguage]?.exchange_label || 'Exchange')}${refund.extraPaid > 0 ? ` (+${refund.extraPaid} ${currentCurrency || 'FCFA'})` : ''}`
-            : refund.refundReason || (translations[currentLanguage]?.no_reason_given || 'No reason given');
-        
-        tr.innerHTML = `
-            <td class="px-4 py-2 border">${displayName}</td>
-            <td class="px-4 py-2 text-center border">${Math.abs(refund.quantity) || 0}</td>
-            <td class="px-4 py-2 text-right border">${formatCurrency(Math.abs(refund.price) || 0)}</td>
-            <td class="px-4 py-2 border">${reasonText}</td>
-            <td class="px-4 py-2 border">${refund.dateSold || refund.timestamp || 'N/A'}</td>
-            <td class="px-4 py-2 text-xs font-mono border">${origSaleId}</td>
-            <td class="px-4 py-2 border">${origSaleDate}</td>
-        `;
-        tbody.appendChild(tr);
-    });
-
-    // 🎯 Finally, show modal
-    openRefundHistoryModal();
-    
-    // Apply translations to the modal content
- translateUI();
 }
 
 document.getElementById('applyRefundFilterBtn')?.addEventListener('click', renderRefundHistoryModal);
@@ -564,8 +429,8 @@ async function populateExchangeProductList() {
             return;
         }
 
-        const { data, error } = await client.rpc('get_exchange_products_secure', {
-            p_business_id: currentBusinessId
+        const { data, error } =  await callSecureRPC('get_exchange_products_secure', {
+            
         });
 
         if (error) {
@@ -703,3 +568,343 @@ function closeRefundHistoryModal() {
         modal.classList.add('hidden');
     }, 300);
 }
+
+async function openCustomReceiptsList() {
+    const modal = document.getElementById('customReceiptsListModal');
+    const container = document.getElementById('customReceiptsListContainer');
+    if (!modal || !container) return;
+
+    const shouldOpenModal = modal.classList.contains('hidden');
+    modal.classList.remove('hidden');
+    if (shouldOpenModal) openModal('customReceiptsListModal');
+    container.setAttribute('aria-busy', 'true');
+    container.innerHTML = Array.from({ length: 5 }, () => `
+        <div class="custom-receipt-skeleton" aria-hidden="true">
+            <div class="custom-receipt-skeleton-copy">
+                <span></span>
+                <span></span>
+            </div>
+            <div class="custom-receipt-skeleton-actions">
+                <span></span>
+                <span></span>
+            </div>
+        </div>
+    `).join('');
+
+    const refreshButton = document.getElementById('customReceiptsRefreshBtn');
+    if (refreshButton) refreshButton.disabled = true;
+
+    try {
+        let timeoutId;
+        const request = (async () => {
+            const client = getSB();
+            if (!client) throw new Error('Database connection is unavailable');
+            const businessId = await getBusinessId();
+            const { data, error } =  await callSecureRPC('get_customer_receipts_list_secure', {
+               
+            });
+            if (error) throw error;
+            return data;
+        })();
+        const timeout = new Promise((resolve, reject) => {
+            timeoutId = setTimeout(() => {
+                const error = new Error('Loading receipts timed out');
+                error.name = 'TimeoutError';
+                reject(error);
+            }, 15000);
+        });
+        const receipts = await Promise.race([request, timeout]).finally(() => clearTimeout(timeoutId));
+
+        if (!receipts || receipts.length === 0) {
+            container.innerHTML = '<p class="custom-receipts-empty">No saved receipts yet.</p>';
+            return;
+        }
+
+        container.textContent = '';
+        receipts.forEach(receipt => {
+            const dateStr = new Date(receipt.date).toLocaleDateString();
+            const card = document.createElement('div');
+            card.className = 'custom-receipt-item';
+
+            const details = document.createElement('div');
+            details.className = 'custom-receipt-details';
+            const receiptId = document.createElement('div');
+            receiptId.className = 'custom-receipt-id';
+            receiptId.textContent = receipt.receipt_id || '';
+            const summary = document.createElement('div');
+            summary.className = 'custom-receipt-summary';
+            summary.textContent = `${dateStr} • ${receipt.customer_name || 'No Customer'}`;
+            details.append(receiptId, summary);
+
+            const actions = document.createElement('div');
+            actions.className = 'custom-receipt-actions';
+            const amount = document.createElement('div');
+            amount.className = 'custom-receipt-amount';
+            amount.textContent = formatCurrency(receipt.amount_paid || 0);
+
+            const viewButton = document.createElement('button');
+            viewButton.type = 'button';
+            viewButton.className = 'custom-receipt-action custom-receipt-view';
+            viewButton.textContent = 'View';
+            viewButton.addEventListener('click', () => openCustomReceiptForViewing(receipt.receipt_id));
+
+            const editButton = document.createElement('button');
+            editButton.type = 'button';
+            editButton.className = 'custom-receipt-action custom-receipt-edit';
+            editButton.textContent = 'Edit';
+            editButton.addEventListener('click', () => openCustomReceiptForEditing(receipt.receipt_id));
+
+            actions.append(amount, viewButton, editButton);
+            card.append(details, actions);
+            container.appendChild(card);
+        });
+
+        // Add search functionality
+        const searchInput = document.getElementById('searchCustomReceiptInput');
+        searchInput.oninput = (e) => {
+            const term = e.target.value.toLowerCase();
+            const items = container.querySelectorAll('.custom-receipt-item');
+            items.forEach(item => {
+                if (item.textContent.toLowerCase().includes(term)) {
+                    item.style.display = 'flex';
+                } else {
+                    item.style.display = 'none';
+                }
+            });
+        };
+
+    } catch (err) {
+        console.error('Error loading custom receipts:', err);
+        const message = document.createElement('p');
+        message.className = 'custom-receipts-error';
+        message.textContent = err.name === 'TimeoutError'
+            ? 'Loading timed out. Check your connection and try again.'
+            : 'Could not load receipts. Check your connection and try again.';
+        const retryButton = document.createElement('button');
+        retryButton.type = 'button';
+        retryButton.className = 'custom-receipts-retry';
+        retryButton.textContent = 'Try again';
+        retryButton.addEventListener('click', openCustomReceiptsList);
+        container.replaceChildren(message, retryButton);
+    } finally {
+        container.setAttribute('aria-busy', 'false');
+        if (refreshButton) refreshButton.disabled = false;
+    }
+}
+
+async function openCustomReceiptForViewing(receiptId) {
+    await openCustomReceipt(receiptId, false);
+}
+
+// 2. Open a specific receipt for editing
+async function openCustomReceiptForEditing(receiptId) {
+    await openCustomReceipt(receiptId, true);
+}
+
+async function openCustomReceipt(receiptId, edit) {
+    try {
+        const client = getSB();
+        const businessId = await getBusinessId();
+        const { data: receipt, error } =  await callSecureRPC('get_customer_receipt_secure', {
+            p_receipt_id: receiptId,
+           
+        });
+
+        if (error || !receipt) throw new Error('Receipt not found');
+
+        let items = receipt.items;
+        if (typeof items === 'string') items = JSON.parse(items);
+        if (!Array.isArray(items)) {
+            throw new Error('Receipt items are invalid');
+        }
+
+        const saleData = {
+            id: receipt.receipt_id,
+            receipt_id: receipt.receipt_id,
+            receiptId: receipt.receipt_id,
+            date: receipt.date,
+            dateSold: receipt.date,
+            items,
+            customerName: receipt.customer_name,
+            customer: receipt.customer_name,
+            customer_phone: receipt.customer_phone,
+            amountPaid: receipt.amount_paid,
+            balanceDue: receipt.balance_due,
+            advancePaymentAmount: receipt.advance_payment_amount,
+            paymentType: receipt.payment_type_display,
+            paymentTypeDisplay: receipt.payment_type_display,
+            public_token: receipt.public_token || '',
+            cashier: receipt.cashier || currentUser?.username || 'Cashier'
+        };
+
+        document.getElementById('customReceiptsListModal')?.classList.add('hidden');
+        await showReceiptFromData(saleData);
+
+        if (edit) await enableEditingExistingReceipt(saleData);
+
+    } catch (err) {
+        console.error('Error opening custom receipt:', err);
+        showMessageModal('Failed to open receipt: ' + err.message);
+    }
+}
+
+// 3. Setup the editing state for an existing receipt
+async function enableEditingExistingReceipt(saleData) {
+            
+        // Show modal
+        const receiptModal = document.getElementById('receiptModal');
+        if (receiptModal) {
+                receiptModal.classList.remove('hidden'); 
+                         openModal('receiptModal');   document.body.appendChild(receiptModal); 
+                                              console.log("Before:", history.length);
+                           window.history.pushState({modal: true,modalId:'receiptModal' }, '', window.location.href);
+                               console.log("After:", history.length);
+              console.log(history.state); 
+             
+            // Make modal cover 100% of the screen
+            receiptModal.style.position = 'fixed';
+            receiptModal.style.top = '0';
+            receiptModal.style.left = '0';
+            receiptModal.style.width = '100vw';
+            receiptModal.style.height = '100vh';
+            receiptModal.style.zIndex = '9999';
+            receiptModal.style.background = 'rgba(0,0,0,0.6)';
+            
+            // Make modal-content fill the modal
+            const modalContent = receiptModal.querySelector('.receipt-content');
+            if (modalContent) {
+                modalContent.style.width = '100vw';
+                modalContent.style.height = '100vh';
+                modalContent.style.maxWidth = '100vw';
+                modalContent.style.maxHeight = '100vh';
+                modalContent.style.borderRadius = '0';
+                modalContent.style.boxShadow = 'none';
+                modalContent.style.padding = '0';
+                modalContent.style.overflow = 'auto';
+                modalContent.style.background = '#fff';
+            }
+        }
+    // Hide the "Done" button, show the "Save Changes" button
+    const doneBtn = document.getElementById('doneEditingBtn');
+    const saveBtn = document.getElementById('saveReceiptModificationsBtn');
+
+    if (doneBtn) doneBtn.classList.add('hidden');
+    if (saveBtn) {
+        saveBtn.classList.remove('hidden');
+        // Remove old listener and add fresh one
+        const newSaveBtn = saveBtn.cloneNode(true);
+        saveBtn.parentNode.replaceChild(newSaveBtn, saveBtn);
+        newSaveBtn.addEventListener('click', saveReceiptToServer);
+    }
+
+   
+    const tbody = document.getElementById('receiptItemsTableBody');
+    if (tbody) {
+        tbody.innerHTML = '';
+
+        // Ensure items is an array
+        let items = saleData.items;
+        if (typeof items === 'string') {
+            try { items = JSON.parse(items); } catch(e) { items = []; }
+        }
+        if (!Array.isArray(items)) items = [];
+
+        // Add each item to the table
+        items.forEach(item => {
+            const row = document.createElement('tr');
+            row.className = 'receipt-item-row';
+            const nameCell = document.createElement('td');
+            nameCell.className = 'px-4 py-2 text-sm';
+            const nameInput = document.createElement('input');
+            nameInput.type = 'text';
+            nameInput.className = 'item-name-input border px-2 py-1 rounded w-full';
+            nameInput.value = item.name || item.productName || '';
+            nameInput.dataset.field = 'name';
+            nameCell.appendChild(nameInput);
+
+            const typeCell = document.createElement('td');
+            typeCell.className = 'px-4 py-2 text-sm';
+            const typeInput = document.createElement('select');
+            typeInput.className = 'item-type-input border px-2 py-1 rounded w-full';
+            typeInput.dataset.field = 'type';
+            ['product', 'service'].forEach(type => {
+                const option = document.createElement('option');
+                option.value = type;
+                option.textContent = type === 'product' ? 'Product' : 'Service';
+                typeInput.appendChild(option);
+            });
+            typeInput.value = item.type === 'service' ? 'service' : 'product';
+            typeCell.appendChild(typeInput);
+
+            const quantity = Number(item.quantity) || 1;
+            const storedPrice = Number(item.price ?? item.total ?? item.amount) || 0;
+            const quantityCell = document.createElement('td');
+            quantityCell.className = 'px-4 py-2 text-sm text-right';
+            const quantityInput = document.createElement('input');
+            quantityInput.type = 'number';
+            quantityInput.className = 'item-quantity-input border px-2 py-1 rounded w-20 text-right';
+            quantityInput.value = quantity;
+            quantityInput.min = '0';
+            quantityInput.step = '0.01';
+            quantityInput.dataset.field = 'quantity';
+            quantityCell.appendChild(quantityInput);
+
+            const priceCell = document.createElement('td');
+            priceCell.className = 'px-4 py-2 text-sm text-right';
+            const priceInput = document.createElement('input');
+            priceInput.type = 'number';
+            priceInput.className = 'item-price-input border px-2 py-1 rounded w-24 text-right';
+            priceInput.value = storedPrice / quantity;
+            priceInput.min = '0';
+            priceInput.step = '0.01';
+            priceInput.dataset.field = 'price';
+            priceCell.appendChild(priceInput);
+
+            const subtotalCell = document.createElement('td');
+            subtotalCell.className = 'px-4 py-2 text-sm font-semibold text-right';
+            const subtotalDisplay = document.createElement('span');
+            subtotalDisplay.className = 'item-subtotal-display';
+            subtotalCell.appendChild(subtotalDisplay);
+
+            row.append(nameCell, typeCell, quantityCell, priceCell, subtotalCell);
+            tbody.appendChild(row);
+            setupRowInputEvents(row);
+        });
+
+        // Fill remaining rows with empty inputs
+        for (let i = items.length; i < 13; i++) {
+            const row = document.createElement('tr');
+            row.className = 'receipt-item-row';
+            row.innerHTML = `
+                <td class="px-4 py-2 text-sm"><input type="text" class="item-name-input border px-2 py-1 rounded w-full" data-field="name"></td>
+                <td class="px-4 py-2 text-sm"><select class="item-type-input border px-2 py-1 rounded w-full" data-field="type"><option value="product">Product</option><option value="service">Service</option></select></td>
+                <td class="px-4 py-2 text-sm text-right"><input type="number" class="item-quantity-input border px-2 py-1 rounded w-20 text-right" value="1" min="0" data-field="quantity"></td>
+                <td class="px-4 py-2 text-sm text-right"><input type="number" class="item-price-input border px-2 py-1 rounded w-24 text-right" value="0" min="0" data-field="price"></td>
+                <td class="px-4 py-2 text-sm font-semibold text-right"><span class="item-subtotal-display">0.00</span></td>
+            `;
+            tbody.appendChild(row);
+            setupRowInputEvents(row);
+        }
+
+        // Update totals
+        updateReceiptTotals();
+    }
+}
+
+const receiptMakerButton = document.getElementById('receiptMakerBtn');
+const receiptMakerModal = document.getElementById('receiptMakerModal');
+if (receiptMakerButton && receiptMakerModal) {
+    receiptMakerButton.addEventListener('click', () => {
+        receiptMakerModal.classList.remove('hidden');
+        openModal('receiptMakerModal');
+    });
+
+    receiptMakerModal.addEventListener('click', event => {
+        if (event.target.closest('#createNewReceiptBtn, #customReceiptsBtn')) {
+            receiptMakerModal.classList.add('hidden');
+        }
+    }, true);
+}
+
+document.getElementById('customReceiptsRefreshBtn')?.addEventListener('click', openCustomReceiptsList);
+

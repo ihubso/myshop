@@ -695,13 +695,13 @@ async function savePushSubscriptionSecure(subscription, userId, businessId) {
     let error = null;
 
     try {
-        const res = await client.rpc('create_push_subscription_secure', {
+        const res =  await callSecureRPC('create_push_subscription_secure', {
             p_endpoint:    subscription.endpoint,
             p_p256dh:      p256dh,
             p_auth:        auth,
             p_user_agent:  navigator.userAgent.slice(0, 500), // guard against giant UA strings
             p_user_id:     String(userId),                    // column is text
-            p_business_id: businessId,
+           ,
             p_vapid_key:   key,
            
         });

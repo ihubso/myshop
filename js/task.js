@@ -130,15 +130,15 @@ async function saveTask() {
             status: 'pending',
             is_announcement: isAnnouncement,
             is_active: true,
-            business_id: currentBusinessId,
+           
             created_at: new Date().toISOString()
         };
 
         // 🔥 SECURE INSERT: Use the secure RPC to insert the task in ONE RLS-proof call
-        const { data: savedTask, error } = await client.rpc('insert_task_secure', {
+        const { data: savedTask, error } =  await callSecureRPC('insert_task_secure', {
             p_user_id: currentUserId,
             p_record: taskData,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;
@@ -178,10 +178,10 @@ async function saveTask() {
 window.markTaskComplete = async (taskId) => {
     const task = allTasks.find(t => String(t.id) === String(taskId));
     if (!task) return;
-    
-    if (confirm(translations[currentLanguage]?.confirmCompleteTask || 'Mark this task as complete?')) {
+
+    if (await confirmAsync(translations[currentLanguage]?.confirmCompleteTask || 'Mark this task as complete?')) {
         if (typeof showLoading === 'function') showLoading();
-        
+
         const client = getSB();
         if (!client) {
             if (typeof hideLoading === 'function') hideLoading();
@@ -193,14 +193,14 @@ window.markTaskComplete = async (taskId) => {
             const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
             // 🔥 SECURE UPDATE: Use the secure RPC to update the task in ONE RLS-proof call
-            const { error } = await client.rpc('update_task_secure', {
+            const { error } =  await callSecureRPC('update_task_secure', {
                 p_id: taskId,
                 p_record: {
                     status: 'completed',
                     completed_at: new Date().toISOString(),
                     completed_by: currentUser?.username || 'unknown'
                 },
-                p_business_id: currentBusinessId
+                
             });
 
             if (error) throw error;
@@ -241,47 +241,47 @@ window.reactivateTask = async (taskId) => {
     const task = allTasks.find(t => String(t.id) === String(taskId));
     if (!task) return;
     
-    if (confirm('Reactivate this task?')) {
-        if (typeof showLoading === 'function') showLoading();
-        
-        const client = getSB();
-        if (!client) {
-            if (typeof hideLoading === 'function') hideLoading();
-            showMessageModal('Database connection failed.');
-            return;
-        }
+if (await confirmAsync('Reactivate this task?')) {
+    if (typeof showLoading === 'function') showLoading();
 
-        try {
-            const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
-
-            // 🔥 SECURE UPDATE: Use the secure RPC to update the task in ONE RLS-proof call
-            const { error } = await client.rpc('update_task_secure', {
-                p_id: taskId,
-                p_record: {
-                    status: 'pending',
-                    completed_at: null,
-                    completed_by: null
-                },
-                p_business_id: currentBusinessId
-            });
-
-            if (error) throw error;
-
-            // Update local state
-            task.status = 'pending';
-            task.completed_at = null;
-            task.completed_by = null;
-
-            if (typeof hideLoading === 'function') hideLoading();
-            showMessageModal('Task reactivated!');
-            if (typeof loadTasks === 'function') await loadTasks();
-
-        } catch (error) {
-            if (typeof hideLoading === 'function') hideLoading();
-            showMessageModal('Error reactivating task');
-            console.error('Error:', error);
-        }
+    const client = getSB();
+    if (!client) {
+        if (typeof hideLoading === 'function') hideLoading();
+        showMessageModal('Database connection failed.');
+        return;
     }
+
+    try {
+        const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
+
+        // 🔥 SECURE UPDATE: Use the secure RPC to update the task in ONE RLS-proof call
+        const { error } =  await callSecureRPC('update_task_secure', {
+            p_id: taskId,
+            p_record: {
+                status: 'pending',
+                completed_at: null,
+                completed_by: null
+            },
+            
+        });
+
+        if (error) throw error;
+
+        // Update local state
+        task.status = 'pending';
+        task.completed_at = null;
+        task.completed_by = null;
+
+        if (typeof hideLoading === 'function') hideLoading();
+        showMessageModal('Task reactivated!');
+        if (typeof loadTasks === 'function') await loadTasks();
+
+    } catch (error) {
+        if (typeof hideLoading === 'function') hideLoading();
+        showMessageModal('Error reactivating task');
+        console.error('Error:', error);
+    }
+}
 };
 
 window.deleteTask = async (taskId) => {
@@ -292,7 +292,7 @@ window.deleteTask = async (taskId) => {
         (translations[currentLanguage]?.confirmDeleteCompletedTask || 'Permanently delete this completed task?') :
         (translations[currentLanguage]?.confirmDeleteTask || 'Delete this task?');
     
-    if (!confirm(message)) return;
+    if (!await confirmAsync(message)) return;
     
     if (typeof showLoading === 'function') showLoading();
     
@@ -307,9 +307,9 @@ window.deleteTask = async (taskId) => {
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
         // 🔥 SECURE DELETE: Reuse the secure RPC we created earlier
-        const { error } = await client.rpc('delete_task_secure', {
+        const { error } =  await callSecureRPC('delete_task_secure', {
             p_id: taskId,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;

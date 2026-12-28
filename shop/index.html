@@ -16,53 +16,27 @@
      <script src="/js/01.js"defer></script>
        <script src="/meiou.js"defer></script>
            <script src="/envofgethoing.js"defer></script>
+            <script src="/scure.js"></script>
 
   <script src="/js/gatekeeper.js"defer></script>
-    
-    <!-- ============ CDN SCRIPTS (FREE - no Vercel usage) ============ -->
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/bcryptjs@2.4.3/dist/bcrypt.min.js"></script>
-    
-
-    
-    <!-- Fonts & Icons from CDN -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    
-    <!-- Supabase & Appwrite from CDN -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-    <script src="/supabase-rpc-proxy.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/appwrite@14.0.0/dist/iife/sdk.min.js"></script>
-    
-  
     <link rel="stylesheet" href="/styles/bundle.css">
-    
-    <!-- ============ LIBRARIES FROM CDN ============ -->
-    <!-- jsPDF -->
     <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-    <!-- html2canvas -->
     <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-    <!-- D3 -->
     <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
-    <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-    <!-- Chart.js Financial plugin -->
     <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@0.2.1/dist/chartjs-chart-financial.min.js"></script>
-    <!-- XLSX (SheetJS) -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <!-- JsBarcode -->
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
-    <!-- QRCode -->
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
-    <!-- Qrious -->
     <script src="https://cdn.jsdelivr.net/npm/qrious@4.0.2/dist/qrious.min.js"></script>
-    <!-- ZXing (Barcode Scanner) -->
     <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js"></script>
-    <!-- JSZip -->
     <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-    
-
-
 </head>
 <body>
     <aside>
@@ -1750,8 +1724,9 @@
                                                 <span data-translate="refundHistory">Refund History</span>
                                             </button>
                                             
-                                            <button id="createNewReceiptBtn" class="bg-pink-500 hover:bg-pink-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition">
-                                                ✨ <span data-translate="createNewReceipt">Create New Receipt</span> ✨
+                                            <button id="receiptMakerBtn" type="button" class="bg-pink-500 hover:bg-pink-600 text-white font-semibold py-2 px-4 rounded-lg shadow transition">
+                                                <i class="fas fa-file-invoice mr-2"></i>
+                                                <span>Receipt Maker</span>
                                             </button>
                                             
                                             <button onclick="openCustomerSearchModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded shadow transition flex items-center">
@@ -2490,13 +2465,8 @@
                         </div>
                         </div>
 
-                        <!-- Manage devices -->
-                        <div class="mb-5">
-                        <button onclick="openManageDevices()"
-                            class="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg shadow-sm transition">
-                            <i class="fas fa-mobile-alt"></i> Manage Devices
-                        </button>
-                        </div>
+                    
+
 
                         <!-- Warranty -->
                         <div class="mb-5">
@@ -2523,45 +2493,78 @@
                             placeholder="e.g., Warranty valid for 30 days. Misuse voids guarantee."
                             data-translate-placeholder="guaranteeTextPlaceholder"></textarea>
                         </div>
-                        <div class="w-full">
-                            <h3 class="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3 px-1"data-translate="Business_Management" >
+                      <div class="w-full">
+                            <h3 class="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3 px-1" data-translate="Business_Management">
                                 Business Management
                             </h3>
-                                <div class="grid grid-cols-2 gap-3">
-                                    <!-- Create Announcement -->
-                                    <button id="createAnnouncementBtn"
-                                            class="admin-btn admin-btn-primary  text-white px-4 py-2 rounded-lg transition flex items-center justify-center gap-2 group">
-                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/>
-                                        </svg>
-                                        <span data-translate="make_announcement">Create Announcement</span>
-                                    </button>
-                                    
-                                    <!-- Team Mates -->
-                                    <button id="addAdminBtn"
-                                            class="admin-btn admin-btn-success bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg transition flex items-center justify-center gap-2 group">
-                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/>
-                                        </svg>
-                                        <span data-translate="your_business_team_mates">Your Business Team Mates</span>
-                                    </button>
-                                </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <!-- Row 1 Left: Manage Devices -->
+                                <button type="button" onclick="openManageDevices()"
+                                        class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg shadow-sm transition flex items-center justify-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 shrink-0">
+                                        <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                                        <line x1="8" y1="21" x2="16" y2="21"></line>
+                                        <line x1="12" y1="17" x2="12" y2="21"></line>
+                                    </svg>
+                                    <span data-translate="manage_devices">Manage Devices</span>
+                                </button>
+
+                                <!-- Row 1 Right: Create Announcement -->
+                                <button type="button" id="createAnnouncementBtn"
+                                        class="w-full admin-btn admin-btn-primary text-white font-semibold py-3 px-4 rounded-lg shadow-sm transition flex items-center justify-center gap-2 group">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 shrink-0">
+                                        <path d="M3 11l18-5v12L3 13v-2z"></path>
+                                        <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path>
+                                    </svg>
+                                    <span data-translate="make_announcement">Create Announcement</span>
+                                </button>
+
+                                <!-- Row 2 Left: Team Mates -->
+                                <button type="button" id="addAdminBtn"
+                                        class="w-full admin-btn admin-btn-success bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-4 rounded-lg shadow-sm transition flex items-center justify-center gap-2 group">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 shrink-0">
+                                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                                        <circle cx="9" cy="7" r="4"></circle>
+                                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                                        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                                    </svg>
+                                    <span data-translate="your_business_team_mates">Your Business Team Mates</span>
+                                </button>
+
+                                <!-- Row 2 Right: Reset System -->
+                                <button type="button" id="fullResetBtn" onclick="handleFullReset()"
+                                        class="w-full btn btn-danger bg-red-600 hover:bg-red-700 text-white font-semibold py-3 px-4 rounded-lg shadow-sm transition flex items-center justify-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 shrink-0">
+                                        <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.5M22 12.5a10 10 0 0 1-18.8 4.5" />
+                                    </svg>
+                                    <span data-translate="reset_system">Reset System</span>
+                                </button>
+
+                                <!-- Row 3 Left: Connect Phone -->
+                                <button type="button" onclick="window.showDeviceNudgeBanner()"
+                                        class="w-full btn btn-primary bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-4 rounded-lg shadow-sm transition flex items-center justify-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 shrink-0">
+                                        <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+                                        <path d="M12 18h.01"></path>
+                                    </svg>
+                                    <span data-translate="CONNECT_PHONE">Connect Phone</span>
+                                </button>
+
+                                <!-- Row 3 Right: Your Website -->
+                                <button type="button" onclick="window.location.href='/storefront-settings/'"
+                                        class="w-full settings-link group flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 active:scale-[0.98] text-white font-semibold py-3 px-4 rounded-lg shadow-md shadow-indigo-500/25 hover:shadow-lg hover:shadow-indigo-500/35 transition-all duration-200 cursor-pointer">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110">
+                                        <circle cx="12" cy="12" r="10"></circle>
+                                        <line x1="2" y1="12" x2="22" y2="12"></line>
+                                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                                    </svg>
+                                    <span data-translate="yourwebsite">Your Website</span>
+                                </button>
+                            </div>
                         </div>
-                        <button id="fullResetBtn" onclick="handleFullReset()" class="btn btn-danger bg-red-600 hover:bg-red-700 text-white font-semibold py-3 px-4 rounded-lg flex items-center justify-center space-x-2 transition w-full">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
-                                <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.5M22 12.5a10 10 0 0 1-18.8 4.5" />
-                            </svg>
-                            <span data-translate="reset_system">Reset System</span>
-                        </button>
-                        <button 
-                        onclick="window.showDeviceNudgeBanner()" 
-                        class="btn btn-primary bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-4 rounded-lg flex items-center justify-center space-x-2 transition w-full">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
-                            <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
-                            <path d="M12 18h.01"></path>
-                        </svg>
-                        <span data-translate="CONNECT_PHONE">Connect Phone</span>
-                    </button>
+
+
+
 
                     </div>
 
@@ -3236,9 +3239,13 @@
                                         </div>
 
                                         <!-- Submit Button -->
-                                        <button id="saveNewSalesAssociateBtn" 
-                                            class="w-full py-3 bg-gradient-to-r from-green-600 to-teal-600 text-white font-bold rounded-lg shadow-lg hover:opacity-90 transition-all" 
-                                            data-translate="create_account">Create Sales Associate</button>
+                                        <button
+                                            type="button"
+                                            id="saveNewSalesAssociateBtn"
+                                            class="w-full py-3 bg-gradient-to-r from-green-600 to-teal-600 text-white font-bold rounded-lg shadow-lg hover:opacity-90 transition-all"
+                                            data-translate="create_account">
+                                            Create Sales Associate
+                                        </button>
                                     </form>
                                 </div>
                                 <div id="salesListContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3416,7 +3423,7 @@
                                     </div>
                                     <div>
                                         <label class="block text-xs font-bold uppercase text-gray-500 mb-1" data-translate="password_label">Password</label>
-                                        <input type="text" id="editAdminPassword" class="w-full p-2.5 rounded-lg border dark:bg-slate-800 dark:border-slate-700 dark:text-white outline-none focus:border-blue-500">
+                                        <span  type="text" id="editAdminPassword" class="w-full p-2.5 rounded-lg border dark:bg-slate-800 dark:border-slate-700 dark:text-white outline-none focus:border-blue-500">To change your password logout and click on forgot password to reset your password </span>
                                     </div>
                                     <div>
                                         <label class="block text-xs font-bold uppercase text-gray-500 mb-1" data-translate="phone_label">Phone Number</label>
@@ -3850,29 +3857,43 @@
                 <div class="modal-content">
                 <button class="modal-close-btn" onclick="closeItemDetailsModal()">&times;</button>
                         <!-- Action Buttons -->
-                <div class="flex space-x-4 mt-6 mobile-container ">
-                        <div class="button-row-top flex space-x-4">
-                    <button id="stockActionBtn" class="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div class="grid grid-cols-2 gap-3 mt-6 mobile-container">
+                    <!-- Row 1: Two buttons side-by-side -->
+                    <button id="stockActionBtn" class="w-full justify-center flex items-center gap-2 py-3 px-4 bg-green-600 text-white font-semibold rounded-lg shadow-lg hover:bg-green-700 transition-colors">
+                        <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <rect x="3" y="3" width="18" height="18" rx="2" stroke="currentColor" stroke-width="2"/>
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v8m-4-4h8"/>
                         </svg>
                         <span data-translate="restockItem">Restock item</span>
                     </button>
-                    <button id="editItemDetailsBtn" class="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+
+                    <button id="editItemDetailsBtn" class="w-full justify-center bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white font-semibold py-3 px-4 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                         </svg>
                         <span data-translate="editItem">Edit Item</span>
                     </button>
-                    </div>
-                    <button id="makeAdBtn" class="bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+
+                    <!-- Row 2: Two buttons side-by-side -->
+                    <button id="makeAdBtn" class="w-full justify-center bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white font-semibold py-3 px-4 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
                         </svg>
                         <span data-translate="makeAd">Make Ad</span>
                     </button>
+
+                    <button id="modalStorefrontBtn" class="w-full justify-center bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white font-semibold py-3 px-4 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center">
+                        <i class="fas fa-store mr-2 shrink-0"></i>
+                        <span id="modalStorefrontBtnText">Show in Storefront</span>
+                    </button>
+
+                    <!-- Row 3: One full-width button underneath -->
+                    <button id="modalFeaturedBtn" class="col-span-2 w-full justify-center bg-gradient-to-r from-yellow-500 to-yellow-600 hover:from-yellow-600 hover:to-yellow-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center">
+                        <i class="fas fa-star mr-2 shrink-0"></i>
+                        <span id="modalFeaturedBtnText">Feature Product</span>
+                    </button>
                 </div>
+
 
 
                 <div id="itemDetailsViewMode" class="bg-white dark:bg-white-800 rounded-xl p-6">
@@ -3900,6 +3921,10 @@
                         <span class="font-semibold" data-translate="type">Type:</span> 
                         <span id="modalTypeView"></span>
                     </p>
+                     <div id="modalDescriptionSection" class="mb-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg border-l-4 border-blue-500">
+                        <p class="text-xs text-gray-500 uppercase font-bold mb-1">Description</p>
+                        <p id="modalDescriptionView" class="text-sm text-gray-700 dark:text-gray-300"></p>
+                    </div>
                     
                     <!-- Hidden label elements to avoid null errors -->
                     <span id="modalQuantityLabelView" class="hidden"></span>
@@ -4004,6 +4029,15 @@
                                         </div>
                                         <input type="text" id="editProductName" class="pl-10 block w-full px-3 py-3 border border-white-300 dark:border-white-600 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-white-800 dark:text-white sm:text-sm" placeholder="Enter product name" data-translate-placeholder="enterProductName">
                                     </div>
+                                </div>
+                                <div class="bg-white-50 dark:bg-white-700 p-4 rounded-xl">
+                                    <label for="editDescription" class="block text-sm font-medium text-white-700 dark:text-white-300 mb-2">
+                                        Description (Optional)
+                                    </label>
+                                    <textarea id="editDescription" rows="3" maxlength="5000"
+                                            class="block w-full px-3 py-2 border border-white-300 dark:border-white-600 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-white-800 dark:text-white sm:text-sm"
+                                            placeholder="Describe this product... (max 5000 chars)"></textarea>
+                                    <p class="text-xs text-gray-500 mt-1"><span id="editDescCount">0</span>/5000</p>
                                 </div>
 
                                 <div class="bg-white-50 dark:bg-white-700 p-4 rounded-xl">
@@ -5012,6 +5046,52 @@
                     </div>
                 </div>
             </div>
+            <!-- Custom Receipts List Modal -->
+<div id="customReceiptsListModal" class="modal-overlay hidden custom-receipts-overlay">
+    <section class="custom-receipts-panel" role="dialog" aria-modal="true" aria-labelledby="customReceiptsTitle">
+        <header class="custom-receipts-header">
+            <div>
+                <h3 id="customReceiptsTitle">My Custom Receipts</h3>
+                <p>Find and manage saved receipts</p>
+            </div>
+            <div class="custom-receipts-header-actions">
+                <button id="customReceiptsRefreshBtn" type="button" class="custom-receipts-refresh" aria-label="Refresh receipts" title="Refresh receipts">
+                    <i class="fas fa-sync-alt" aria-hidden="true"></i>
+                    <span>Refresh</span>
+                </button>
+                <button type="button" class="custom-receipts-close" onclick="document.getElementById('customReceiptsListModal').classList.add('hidden')" aria-label="Close receipts">
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                </button>
+            </div>
+        </header>
+        <div class="custom-receipts-search">
+            <label for="searchCustomReceiptInput">Search receipts</label>
+            <input type="search" id="searchCustomReceiptInput" placeholder="Search by receipt ID or customer..." autocomplete="off">
+        </div>
+        <div id="customReceiptsListContainer" class="custom-receipts-list" aria-live="polite" aria-busy="false">
+            <!-- Receipts are loaded here -->
+        </div>
+    </section>
+</div>
+<div id="receiptMakerModal" class="modal-overlay hidden" onclick="if (event.target === this) this.classList.add('hidden')">
+    <div class="bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-md p-6">
+        <div class="flex justify-between items-center mb-5">
+            <h3 class="text-xl font-bold text-gray-800 dark:text-white">Receipt Maker</h3>
+            <button type="button" onclick="document.getElementById('receiptMakerModal').classList.add('hidden')" class="text-gray-500 hover:text-red-500" aria-label="Close">
+                <i class="fas fa-times text-xl"></i>
+            </button>
+        </div>
+        <div class="flex flex-col gap-3">
+            <button id="createNewReceiptBtn" type="button" class="w-full bg-pink-500 hover:bg-pink-600 text-white font-semibold py-3 px-4 rounded-lg shadow transition">
+                ✨ <span data-translate="createNewReceipt">Create New Receipt</span> ✨
+            </button>
+            <button id="customReceiptsBtn" type="button" class="w-full bg-slate-600 hover:bg-slate-700 text-white font-semibold py-3 px-4 rounded-lg shadow transition">
+                <i class="fas fa-folder-open mr-2"></i>
+                <span>Open Existing Receipt</span>
+            </button>
+        </div>
+    </div>
+</div>
             <!-- QR Code Generation Modal -->
             <div id="qrGenerationModal" class="modal-overlay hidden">
                 <div class="qr-GenerationModal bg-white rounded-xl shadow-lg  p-6">
@@ -6404,30 +6484,6 @@
         </div>
     </div>
 
-                <div id="passwordModal" class="modal-overlay hidden">
-                    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-96 p-6">
-                        <h3 class="text-xl font-bold mb-4" id="passwordModalTitle">Enter Admin Password</h3>
-                        <form id="adminPasswordConfirmationForm">
-                            <input type="text" name="username" id="passwordUsername" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true">
-                            <input type="password" id="passwordInput" class="w-full border rounded-lg px-4 py-2 mb-4 dark:bg-gray-700 dark:border-gray-600" placeholder="Password" autocomplete="current-password">
-                        </form>
-                        <div class="flex justify-end gap-3">
-                            <button id="passwordCancelBtn" class="px-4 py-2  rounded-lg">Cancel</button>
-                            <button id="passwordConfirmBtn" class="px-4 py-2 bg-red-600 text-white rounded-lg">Confirm Reset</button>
-                        </div>
-                    </div>
-                </div>
-                <!-- Generic Prompt Modal -->
-                <div id="promptModal" class="modal-overlay hidden">
-                    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-96 p-6">
-                        <h3 id="promptModalTitle" class="text-xl font-bold mb-4">Enter value</h3>
-                        <input type="text" id="promptInput" class="w-full border rounded-lg px-4 py-2 mb-4 dark:bg-gray-700 dark:border-gray-600" placeholder="">
-                        <div class="flex justify-end gap-3">
-                            <button id="promptCancelBtn" class="px-4 py-2 text-base bg-gray-300 dark:bg-gray-600 rounded-lg">Cancel</button>
-                            <button id="promptConfirmBtn" class="px-4 py-2 bg-blue-600 text-white rounded-lg">OK</button>
-                        </div>
-                    </div>
-                </div>
                 <!-- Business Info Prompt Modal -->
                 <div id="businessInfoModal" class="modal-overlay hidden">
                     <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-96 p-6 transform transition-all">
@@ -6570,40 +6626,7 @@
                 <!-- ============================================ -->
 <!-- 🔒 FEATURE LOCK / UPGRADE MODAL -->
 <!-- ============================================ -->
-<div id="upgradeModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[9999] p-4 transition-opacity duration-300">
-    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden transform transition-all scale-100">
-        
-        <!-- Header Gradient -->
-        <div class="bg-gradient-to-r from-blue-600 to-purple-600 p-6 text-center text-white">
-            <div class="text-5xl mb-3">🔒</div>
-            <h2 class="text-2xl font-bold">Premium Feature</h2>
-            <p class="text-blue-100 mt-1 text-sm">This feature requires a plan upgrade.</p>
-        </div>
 
-        <!-- Body -->
-        <div class="p-6 text-center">
-            <p class="text-gray-600 dark:text-gray-300 mb-6">
-                You are currently on the <strong class="text-gray-900 dark:text-white" id="currentPlanText">Starter</strong> plan. 
-                To unlock this, please upgrade to the <strong class="text-blue-600" id="requiredPlanText">Professional</strong> plan.
-            </p>
-            
-            <!-- Feature Highlights -->
-            <div class="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4 mb-6 text-left text-sm text-gray-700 dark:text-gray-200" id="upgradeFeaturesList">
-                <!-- Populated dynamically by JS -->
-            </div>
-
-            <!-- Buttons -->
-            <div class="flex flex-col space-y-3">
-                <button onclick="goToPricingPage()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition shadow-lg shadow-blue-500/30 flex items-center justify-center space-x-2">
-                    <span>👑</span> <span>Upgrade Plan Now</span>
-                </button>
-                <button onclick="closeUpgradeModal()" class="w-full bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 font-medium py-2 px-4 rounded-lg transition">
-                    Maybe Later
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
             <button id="scrollTopBtn" class="floating-btn">↑</button>
             <!-- ============================================ -->
 <!-- 📊 NOTIFICATION DETAIL MODAL -->
@@ -6733,6 +6756,71 @@
                     <button id="cancelLoadingBtn"  data-translate="cancel_button" class="hidden">Cancel</button>
                 </div>
             </div>
+            
+                <div id="passwordModal" class="modal-overlay hidden">
+                    <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-96 p-6">
+                        <h3 class="text-xl font-bold mb-4" id="passwordModalTitle">Enter Admin Password</h3>
+                        <form id="adminPasswordConfirmationForm">
+                            <input type="text" name="username" id="passwordUsername" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true">
+                            <input type="password" id="passwordInput" class="w-full border rounded-lg px-4 py-2 mb-4 dark:bg-gray-700 dark:border-gray-600" placeholder="Password" autocomplete="current-password">
+                        </form>
+                        <div class="flex justify-end gap-3">
+                            <button id="passwordCancelBtn" class="px-4 py-2  rounded-lg">Cancel</button>
+                            <button id="passwordConfirmBtn" class="px-4 py-2 bg-red-600 text-white rounded-lg">Confirm Reset</button>
+                        </div>
+                    </div>
+                </div>
+                <!-- Generic Prompt Modal -->
+            <div id="promptModal" class="modal-overlay hidden">
+                <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-96 max-w-[90vw] p-6">
+                    <h3 id="promptModalTitle" class="text-xl font-bold mb-2">Enter value</h3>
+                    <p id="promptModalMessage" class="text-sm text-gray-600 dark:text-gray-300 mb-4"></p>
+                    <input type="text" id="promptInput"
+                        class="w-full border rounded-lg px-4 py-2 mb-2 dark:bg-gray-700 dark:border-gray-600"
+                        placeholder="">
+                    <p id="promptModalError" class="text-sm text-red-600 mb-2 hidden"></p>
+                    <div class="flex justify-end gap-3">
+                        <button id="promptCancelBtn" type="button"
+                                class="px-4 py-2 text-base bg-gray-300 dark:bg-gray-600 rounded-lg">Cancel</button>
+                        <button id="promptConfirmBtn" type="button"
+                                class="px-4 py-2 bg-blue-600 text-white rounded-lg">OK</button>
+                    </div>
+                </div>
+            </div>
+            <div id="upgradeModal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[9999] p-4 transition-opacity duration-300">
+    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden transform transition-all scale-100">
+        
+        <!-- Header Gradient -->
+        <div class="bg-gradient-to-r from-blue-600 to-purple-600 p-6 text-center text-white">
+            <div class="text-5xl mb-3">🔒</div>
+            <h2 class="text-2xl font-bold">Premium Feature</h2>
+            <p class="text-blue-100 mt-1 text-sm">This feature requires a plan upgrade.</p>
+        </div>
+
+        <!-- Body -->
+        <div class="p-6 text-center">
+            <p class="text-gray-600 dark:text-gray-300 mb-6">
+                You are currently on the <strong class="text-gray-900 dark:text-white" id="currentPlanText">Starter</strong> plan. 
+                To unlock this, please upgrade to the <strong class="text-blue-600" id="requiredPlanText">Professional</strong> plan.
+            </p>
+            
+            <!-- Feature Highlights -->
+            <div class="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-4 mb-6 text-left text-sm text-gray-700 dark:text-gray-200" id="upgradeFeaturesList">
+                <!-- Populated dynamically by JS -->
+            </div>
+
+            <!-- Buttons -->
+            <div class="flex flex-col space-y-3">
+                <button onclick="goToPricingPage()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition shadow-lg shadow-blue-500/30 flex items-center justify-center space-x-2">
+                    <span>👑</span> <span>Upgrade Plan Now</span>
+                </button>
+                <button onclick="closeUpgradeModal()" class="w-full bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 font-medium py-2 px-4 rounded-lg transition">
+                    Maybe Later
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
                 <div id="messageModal" class="modal-overlay hidden z-9999999999999999999999999999999999999999999999999999999999999999">
                     <div class="modal-content w-full md:w-1/2 lg:w-1/4 text-center  z-999999999999999999999999999999">
                         <button class="modal-close-btn" onclick="closeMessageModal()">&times;</button>

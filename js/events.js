@@ -158,8 +158,8 @@ async function checkSetupStatus() {
         }
 
         // 🔥 Use secure fetch instead of standard .select()
-        const { data: bizArray, error } = await client.rpc('get_business_info_secure', {
-            p_business_id: currentBusinessId
+        const { data: bizArray, error } =  await callSecureRPC('get_business_info_secure', {
+            
         });
 
         const biz = bizArray && bizArray.length > 0 ? bizArray[0] : null;
@@ -326,7 +326,7 @@ function makeAdForItem(currentItemBeingEdited) {
     const adData = {
         name: currentItemBeingEdited.name,
         price: currentItemBeingEdited.price,
-        image: currentItemBeingEdited.image || '', 
+        image: currentItemBeingEdited.image_url || '', 
         category: currentItemBeingEdited.category || '',
         subcategory: currentItemBeingEdited.subcategory || '',
         type: currentItemBeingEdited.type || '',
@@ -410,8 +410,8 @@ homeOverlay.addEventListener('click', function(event) {
 
 document.getElementById('userDailyBtn').addEventListener('click', function() {
     const role = window.currentUser?.role || 'administrator';
-    window.location.href = '/UserGuide/';
-    window.location.href = '/UserGuide/';});
+    window.location.href = 'https://www.stocksalesapp.store/user-guide/';
+});
 
 async function initializeHomeOverlay() {
     console.log(translate('initializing_home_overlay') || "Initializing Home Overlay...");
@@ -740,10 +740,10 @@ async function performDeviceBackup() {
         };
 
         // 🔥 Use secure upsert RPC
-        const { data, error } = await client.rpc('upsert_user_backup_secure', {
+        const { data, error } =  await callSecureRPC('upsert_user_backup_secure', {
             p_user_id: userId,
             p_record: backupRecord,
-            p_business_id: businessId
+           
         });
 
         if (error) throw error;
@@ -763,87 +763,70 @@ async function performDeviceBackup() {
 
 async function checkSecuritySetup(userIdOrUser) {
     try {
-        // 1. Resolve User ID and Business ID safely
+        // Resolve the user ID for UI synchronization only.
         let userId = '';
-        let businessId = '';
 
         if (typeof userIdOrUser === 'string') {
             userId = userIdOrUser;
         } else if (userIdOrUser && typeof userIdOrUser === 'object') {
-            userId = userIdOrUser.id || userIdOrUser.user_id;
+            userId = userIdOrUser.id || userIdOrUser.user_id || '';
         } else {
             userId = await getcurrentUserId();
         }
 
         if (!userId) {
-            console.warn('⚠️ No user ID found for security check.');
+            console.warn('No user ID found for security check.');
             return;
         }
 
-        businessId = window.currentUser?.business_id || window.businessInfo?.id || await getBusinessId() || null;
-
-        // 2. Check localStorage first (fastest path: skip DB if already confirmed)
-        const isLocallySet = localStorage.getItem('securityQuestions') === 'true';
-        if (isLocallySet) {
-            console.log("✅ Security questions already set (localStorage cache).");
-            return;
-        }
-
-        // 3. Fetch fresh data from Database using SECURE RPC
         const client = getSB();
-        if (!client || !businessId) {
-            console.warn('⚠️ Cannot check DB: No client or business ID.');
+
+        if (!client) {
+            console.warn('Database not connected.');
             return;
         }
 
-        console.log('🔍 Fetching security setup from database for user:', userId);
-        
-        const { data: userDataJson, error } = await client.rpc('get_user_secure', {
-            p_user_id: userId,
-            p_business_id: businessId
-        });
+        // Cache is only a UI optimization, not a security control.
+        const cacheKey = `securityQuestions_${userId}`;
+
+        if (localStorage.getItem(cacheKey) === 'true') {
+            console.log('Security questions already configured (cache).');
+            return;
+        }
+
+        console.log('Checking security-question setup for current session...');
+
+        const { data, error } = await callSecureRPC(
+            'has_security_questions_secure',
+            {}
+        );
 
         if (error) {
-            console.error('❌ Error fetching user security data:', error);
+            console.error('Security setup check failed:', error);
             return;
         }
 
-        // Parse the JSONB result returned by the RPC
-            const userDbData = userDataJson || null;
+        // The RPC returns a Boolean, not the questions or their hashes.
+        const hasQuestions = data === true;
 
-        // 4. Validate Security Questions from the Database
-        const securityQuestions = userDbData?.security_questions || userDbData?.securityQuestions;
-        const hasValidQuestions = securityQuestions && 
-                                  Array.isArray(securityQuestions) && 
-                                  securityQuestions.length >= 2 &&
-                                  securityQuestions[0]?.answer?.trim() &&
-                                  securityQuestions[1]?.answer?.trim();
-
-        if (!hasValidQuestions) {
-            console.log("⚠️ Security questions not set in database. Opening setup modal...");
-            // 🔥 Pass the resolved userId string directly to the setup function
+        if (!hasQuestions) {
+            console.log('Security questions are not configured. Opening setup modal...');
             setupSecurityQuestions(userId);
-        } else {
-            console.log("✅ Security questions verified in database.");
-            localStorage.setItem('securityQuestions', 'true');
-            
-            // Update local currentUser object to keep UI in sync without reloading
-            if (window.currentUser && window.currentUser.id === userId) {
-                window.currentUser.security_questions = securityQuestions;
-                window.currentUser.securityQuestions = securityQuestions;
-            }
+            return;
         }
+
+        console.log('Security questions are configured.');
+
+        localStorage.setItem(cacheKey, 'true');
+
+      
+        if (window.currentUser && window.currentUser.id === userId) {
+            window.currentUser.has_security_questions = true;
+        }
+
     } catch (err) {
-        console.error('❌ Failed to check security setup:', err);
+        console.error('Failed to check security setup:', err);
     }
-}
-
-
-
-function showOfflineRecoveryOptions() {
-    const modal = document.getElementById('offlineRecoveryModal');
-    modal.classList.remove('hidden');
-
 }
 
 function setupSecurityQuestions(userId) {
@@ -900,25 +883,23 @@ async function saveSecurityQuestions(userId) {
     }
     
     try {
-        const client = getSB();
-        if (!client) throw new Error('Database not connected');
+        const sessionToken = localStorage.getItem('sessionToken') || currentUser?.sessionToken;
+        if (!sessionToken) {
+            throw new Error("No active session found. Please log in again.");
+        }
 
-        const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
-
-        // 🔥 Use secure update RPC
-        const { error } = await client.rpc('update_user_secure', {
-            p_id: userId,
-            p_record: { 
-                security_questions: questions,
-                updated_at: new Date().toISOString()
-            },
-            p_business_id: currentBusinessId
+        // 🔥 Call the new secure Edge Function action
+        const { success, data } = await callAuthFunction('save_security_questions', {
+            sessionToken: sessionToken,
+            questions: questions
         });
 
-        if (error) throw new Error(error.message);
+        if (!success || !data.success) {
+            throw new Error(data.error || 'Failed to save security questions');
+        }
         
         if (currentUser && currentUser.id === userId) {
-            currentUser.security_questions = questions;
+            currentUser.security_questions = questions; // Store plaintext in memory for UI display only
             currentUser.securityQuestions = questions;
         }
         
@@ -932,6 +913,14 @@ async function saveSecurityQuestions(userId) {
         showMessageModal((translate('save_questions_error') || 'Failed to save: ') + error.message);
     }
 }
+
+function showOfflineRecoveryOptions() {
+    const modal = document.getElementById('offlineRecoveryModal');
+    modal.classList.remove('hidden');
+
+}
+
+
 // Offline recovery options (when server is inaccessible)
 
 function sendSupportEmail() {
@@ -963,12 +952,6 @@ function copyAdminInfo() {
 
 
 
-// ============================================
-// 🚪 ENTERPRISE LOGOUT & DEVICE FREER
-// ============================================
-// ============================================
-// 🚪 LOGOUT — revoke session + free device slot + wipe
-// ============================================
 async function setupLogoutWithHistory() {
     const logoutModal = document.getElementById('logoutModal');
     if (logoutModal) logoutModal.classList.remove('hidden');
@@ -992,7 +975,7 @@ async function setupLogoutWithHistory() {
         window._logoutTimer = null;
 
         // ────────────────────────────────────────────
-        // 1. REVOKE SERVER SESSION  ← NEW
+        // 1. REVOKE SERVER SESSION
         // ────────────────────────────────────────────
         try {
             const token = localStorage.getItem('sessionToken');
@@ -1001,7 +984,7 @@ async function setupLogoutWithHistory() {
                 if (res.success) {
                     console.log('✅ Server session revoked');
                 } else {
-                    console.warn('⚠️ Revoke failed:', res.data);
+                    console.warn('⚠️ Revoke failed:', res.data || res.error);
                 }
             } else {
                 console.warn('⚠️ No sessionToken found in localStorage');
@@ -1010,70 +993,34 @@ async function setupLogoutWithHistory() {
             console.warn('Could not revoke session:', err);
         }
 
-        // ────────────────────────────────────────────
-        // 2. FREE DEVICE SLOT
-        // ────────────────────────────────────────────
+
         try {
-            // Read businessId — handles new plain shape + legacy encrypted shape
-            let bizId = null;
-            const rawBiz = window.currentUser?.business_id;
-            if (rawBiz) {
-                try {
-                    const parsed = JSON.parse(rawBiz);
-                    if (typeof parsed === 'string')      bizId = parsed;
-                    else if (parsed?.plain?.id)          bizId = parsed.plain.id;
-                    else if (parsed?.id)                 bizId = parsed.id;
-                } catch {
-                    bizId = rawBiz; // it's already a plain string
-                }
-            }
+            const token = localStorage.getItem('sessionToken');
+            const fingerprint = typeof getDeviceId === 'function'
+                ? await getDeviceId()
+                : (typeof getDeviceFingerprint === 'function'
+                    ? await getDeviceFingerprint()
+                    : null);
 
-            // Fallback: userSession
-            if (!bizId) {
-                try {
-                    const sessionRaw = localStorage.getItem('userSession');
-                    if (sessionRaw) {
-                        const parsed = JSON.parse(sessionRaw);
-                        if (parsed?.plain?.business_id)  bizId = parsed.plain.business_id;
-                        else if (parsed?.business_id)    bizId = parsed.business_id;
-                        else if (parsed?.iv && parsed?.data && typeof decryptData === 'function') {
-                            const decrypted = await decryptData(parsed);
-                            if (decrypted?.business_id) bizId = decrypted.business_id;
-                        }
-                    }
-                } catch (e) {
-                    console.warn('Could not parse userSession:', e);
-                }
-            }
-
-            if (bizId) {
-                const client = typeof getSB === 'function' ? getSB() : window._sb;
-                const fingerprint = typeof getDeviceId === 'function'
-                    ? await getDeviceId()
-                    : (typeof getDeviceFingerprint === 'function'
-                        ? await getDeviceFingerprint()
-                        : null);
-
-                if (client && fingerprint) {
-                    const { error } = await client.rpc('delete_active_device_secure', {
-                        p_business_id: bizId,
+            if (token && fingerprint && typeof callSecureRPC === 'function') {
+                const { error } = await callSecureRPC({
+                    action: "delete_active_device_secure",
+                    params: {
                         p_fingerprint: fingerprint
-                    });
-                    if (error) console.warn('⚠️ Device delete failed:', error.message);
-                    else       console.log('✅ Device slot freed for business', bizId);
-                } else {
-                    console.warn('⚠️ Skipping device delete — missing client or fingerprint');
-                }
+                      
+                    },
+                    sessionToken: token,
+                    deviceFingerprint: fingerprint
+                });
+                if (error) console.warn('⚠️ Device delete failed:', error.message || error);
+                else       console.log('✅ Device slot freed');
             } else {
-                console.warn('⚠️ Skipping device delete — no businessId found');
+                console.warn('⚠️ Skipping device delete — missing token or fingerprint');
             }
         } catch (err) {
             console.warn('Could not free device slot:', err);
         }
 
-        // ────────────────────────────────────────────
-        // 3. LOCAL STORAGE WIPE
-        // ────────────────────────────────────────────
         const itemsToRemove = [
             'setup_completed', 'StockApp_setup', 'cameFromLogin', 'userChoseLogin',
             'rememberedUser', 'userSession', 'currentRole', 'currentUsername',
@@ -1090,17 +1037,12 @@ async function setupLogoutWithHistory() {
         ];
         itemsToRemove.forEach(item => localStorage.removeItem(item));
 
-        // ────────────────────────────────────────────
-        // 4. CLEAR GLOBAL STATE
-        // ────────────────────────────────────────────
+
         window.currentUser = null;
         window.businessInfo = null;
         if (typeof currentUser !== 'undefined') currentUser = null;
         if (typeof clearSessionToken === 'function') clearSessionToken();
 
-        // ────────────────────────────────────────────
-        // 5. REDIRECT
-        // ────────────────────────────────────────────
         window.location.href = '/login/';
     }, 1000);
 }

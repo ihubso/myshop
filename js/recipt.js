@@ -351,10 +351,8 @@ if (watermarkElement) {
                 if (qrImg) {
                     // Get receipt ID
                     const receiptId = receiptSaleId ? receiptSaleId.textContent : sale.receipt_id|| 'NEW-RCPT';
-                    const businessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || 'unknown';
-                    
-                    // Build URL that links to view this receipt
-                    const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&bid=${encodeURIComponent(businessId)}`;
+                     const public_token = sale.public_token || '';
+                    const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&token=${encodeURIComponent(public_token || "")}`;
 
                     // Generate QR with just the link
                     const qr = new QRious({
@@ -724,9 +722,9 @@ if (paymentTypeDisplayElement) {
                 const qrImg = document.getElementById('receiptQRCode');
                 if (qrImg) {
                     const receiptId = document.getElementById('receiptSaleId')?.textContent || 'NEW-RCPT';
-                    const businessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || 'unknown';
+                    const public_token = sale.public_token || '';
                     
-                  const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&bid=${encodeURIComponent(businessId)}`;
+                  const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&token=${encodeURIComponent(public_token)}`;
 
                     const qr = new QRious({
                         value: viewUrl,
@@ -1114,10 +1112,9 @@ if (typeof receiptPaymentType !== 'undefined' && receiptPaymentType) {
                 const qrImg = document.getElementById('receiptQRCode');
                 if (qrImg) {
                     const receiptId = document.getElementById('receiptSaleId')?.textContent || 'NEW-RCPT';
-                    const businessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || 'unknown';
-                    
-const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&bid=${encodeURIComponent(businessId)}`;
- 
+                    const public_token = sale.public_token || '';
+                    const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&token=${encodeURIComponent(public_token)}`;
+
                     const qr = new QRious({
                         value: viewUrl,
                         size: 160,
@@ -1324,23 +1321,28 @@ function closeReceiptModal() {
         watermark.style.backgroundImage = '';
         watermark.classList.add('hidden');
     }
-   
-      
-  
-            
-            // Make modal-content fill the modal
-            const modalContent = receiptModal.querySelector('.receipt-content');
-            if (modalContent) {
-                modalContent.style.width = '';
-                modalContent.style.height = '';
-                modalContent.style.maxWidth = '';
-                modalContent.style.maxHeight = '';
-                modalContent.style.borderRadius = '0';
-                modalContent.style.boxShadow = 'none';
-                modalContent.style.padding = '0';
-                modalContent.style.overflow = '';
-                modalContent.style.background = '#fff';
-            }
+    if (receiptModal) {
+        receiptModal.style.position = '';
+        receiptModal.style.top = '';
+        receiptModal.style.left = '';
+        receiptModal.style.width = '';
+        receiptModal.style.height = '';
+        receiptModal.style.zIndex = '';
+        receiptModal.style.background = '';
+
+        const modalContent = receiptModal.querySelector('.receipt-content');
+        if (modalContent) {
+            modalContent.style.width = '';
+            modalContent.style.height = '';
+            modalContent.style.maxWidth = '';
+            modalContent.style.maxHeight = '';
+            modalContent.style.borderRadius = '';
+            modalContent.style.boxShadow = '';
+            modalContent.style.padding = '';
+            modalContent.style.overflow = '';
+            modalContent.style.background = '';
+        }
+    }
         
         // Check if receipt was opened from customer transactions modal
         if (window.receiptOpenedFromCustomerTransactions === true) {
@@ -1725,7 +1727,7 @@ async function setupReceiptModal() {
             receiptModal.style.zIndex = '';
             receiptModal.style.background = '';
         }
-        const modalContent = receiptModal?.querySelector('.modal-content');
+        const modalContent = receiptModal?.querySelector('.receipt-content');
         if (modalContent) {
             modalContent.style.width = '';
             modalContent.style.height = '';
@@ -2320,17 +2322,16 @@ async function generateReceiptQRCode(receiptData) {
         const qrImg = document.getElementById('receiptQRCode');
         if (!qrImg) return;
 
-        // Get the receipt ID and business ID
-        const receiptId = receiptData?.receiptId || receiptData?.id || 
+        // Get the receipt ID
+        const receiptId = receiptData?.receipt_id || receiptData?.receiptId || receiptData?.id || 
                          document.getElementById('receiptSaleId')?.textContent || 'NEW-RCPT';
         
-        const businessId = currentUser?.business_id || businessInfo?.id || 
-                          await getBusinessId() || 'unknown';
+        // 🚨 Get the token from the data
+        const public_token = receiptData?.public_token || '';
 
-        // Build a URL that links to view the receipt
-        const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&bid=${encodeURIComponent(businessId)}`;
+        // Build the secure URL
+        const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&token=${encodeURIComponent(public_token)}`;
 
-        // Simple QR with just the link
         const qr = new QRious({
             value: viewUrl,
             size: 180,
@@ -2342,14 +2343,12 @@ async function generateReceiptQRCode(receiptData) {
         qrImg.src = qr.toDataURL();
         qrImg.classList.remove('hidden');
         
-        // Add click to copy link
         qrImg.style.cursor = 'pointer';
         qrImg.title = 'Click to copy receipt link';
         qrImg.onclick = function() {
             navigator.clipboard.writeText(viewUrl).then(() => {
                 showMessageModal('Receipt link copied! Share it to view this receipt.');
             }).catch(() => {
-                // Fallback
                 const input = document.createElement('input');
                 input.value = viewUrl;
                 document.body.appendChild(input);
@@ -2360,7 +2359,7 @@ async function generateReceiptQRCode(receiptData) {
             });
         };
 
-        console.log('🔗 QR Link:', viewUrl);
+        console.log('🔗 QR Link generated with token:', viewUrl);
 
     } catch (e) {
         console.warn('QR generation failed:', e);
@@ -2387,6 +2386,7 @@ async function saveReceiptToServer() {
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
         const receiptId = document.getElementById('receiptSaleId')?.textContent.trim();
         const currentUserId = await getcurrentUserId();
+       
         
         if (!receiptId) {
             showMessageModal('Receipt ID not found');
@@ -2440,15 +2440,16 @@ async function saveReceiptToServer() {
         const taxRate = businessInfo?.taxRate || 0;
         const taxAmount = subtotal * (taxRate / 100);
         const total = subtotal + taxAmount;
+           const itemprices = items.map(item => item.price*item.quantity)|| 0;
 
         // ========== BUILD RECEIPT DATA ==========
         const receiptData = {
             receiptId: receiptId,
             date: date,
-            items: items.map(item => ({
+            items: items.map((item, index) => ({
                 id: item.id || '', name: item.name, type: item.type || 'product', quantity: item.quantity || 1,
-                price: item.price || 0, paymentType: paymentTypeDisplay, customerName: customerName,
-                taxRate: taxRate, taxAmount: (item.price * (taxRate / 100))
+                price: itemprices[index] || 0, paymentType: paymentTypeDisplay, customerName: customerName,
+                taxRate: taxRate, taxAmount: (item.price * item.quantity * (taxRate / 100))
             })),
             customerName: customerName || 'Unknown',
             cashier: cashier,
@@ -2459,13 +2460,13 @@ async function saveReceiptToServer() {
             advancePaymentDate: null,
             paymentTypeDisplay: paymentTypeDisplay,
             source: 'custom',
-            business_id: currentBusinessId
+        
         };
 
         // ========== CHECK IF RECEIPT EXISTS SECURELY ==========
-        const { data: existingReceipt, error: checkError } = await client.rpc('get_customer_receipt_secure', {
+        const { data: existingReceipt, error: checkError } =  await callSecureRPC('get_customer_receipt_secure', {
             p_receipt_id: receiptId,
-            p_business_id: currentBusinessId
+            
         });
         if (checkError) throw checkError;
 
@@ -2483,7 +2484,7 @@ async function saveReceiptToServer() {
             advance_payment_amount: receiptData.advancePaymentAmount || 0,
             advance_payment_date: receiptData.advancePaymentDate || null,
             payment_type_display: receiptData.paymentTypeDisplay || 'Cash',
-            business_id: currentBusinessId,
+           
             source: receiptData.source || 'custom',
             updated_at: new Date().toISOString()
         };
@@ -2491,10 +2492,10 @@ async function saveReceiptToServer() {
         let result;
         if (existingReceipt) {
             // 🔥 UPDATE existing securely
-            const { data, error } = await client.rpc('update_customer_receipt_secure', {
+            const { data, error } =  await callSecureRPC('update_customer_receipt_secure', {
                 p_receipt_id: receiptId,
                 p_record: fullReceipt,
-                p_business_id: currentBusinessId
+                
             });
             if (error) throw error;
             result = data;
@@ -2502,10 +2503,11 @@ async function saveReceiptToServer() {
             AdminProgressBar.complete();
         } else {
             // 🔥 INSERT new securely
-            const { data, error } = await client.rpc('insert_customer_receipt_secure', {
+            const { data, error } =  await callSecureRPC('insert_customer_receipt_secure', {
                  p_user_id: currentUserId,
                 p_record: fullReceipt,
-                p_business_id: currentBusinessId
+                
+                
             });
             if (error) throw error;
             result = data;
@@ -2515,9 +2517,32 @@ async function saveReceiptToServer() {
 
         // ========== UPDATE UI ==========
         showMessageModal('Receipt saved successfully!', 'success');
+        
         document.getElementById('receiptTotalAmount').textContent = formatCurrency(total);
         document.getElementById('receiptSubtotal').textContent = formatCurrency(subtotal);
         document.getElementById('receiptTax').textContent = formatCurrency(taxAmount);
+        let savedToken = '';
+        if (typeof result === 'string') {
+            try { result = JSON.parse(result); } catch(e){}
+        }
+        savedToken = result?.public_token || '';
+
+        if (savedToken) {
+            // Update the global receipt data so the share button picks it up
+            if (typeof receiptData === 'object' && receiptData !== null) {
+                receiptData.public_token = savedToken;
+            }
+            if (typeof currentCustomReceiptData === 'object' && currentCustomReceiptData !== null) {
+                currentCustomReceiptData.public_token = savedToken;
+            }
+            
+            // Regenerate the QR code with the fresh token
+            await generateReceiptQRCode({ 
+                receipt_id: receiptId, 
+                public_token: savedToken 
+            });
+            console.log('✅ QR code updated with fresh token:', savedToken);
+        }
 
         if (typeof currentCustomReceiptData !== 'undefined') {
             currentCustomReceiptData = {
@@ -2538,6 +2563,7 @@ async function saveReceiptToServer() {
     }
 }
 async function saveReceiptToServerthenhide() {
+
     console.log('Saving receipt...1');
     showLoading();
 
@@ -2549,9 +2575,10 @@ async function saveReceiptToServerthenhide() {
             return;
         }
 
-        const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
+        const currentBusinessId =  await getBusinessId() || null;
         const receiptId = document.getElementById('receiptSaleId')?.textContent.trim();
         const currentUserId = await getcurrentUserId();
+       
         
         if (!receiptId) {
             showMessageModal('Receipt ID not found');
@@ -2605,6 +2632,7 @@ async function saveReceiptToServerthenhide() {
         const taxRate = businessInfo?.taxRate || 0;
         const taxAmount = subtotal * (taxRate / 100);
         const total = subtotal + taxAmount;
+        const itemprices = items.map(item => item.price*item.quantity)|| 0;
 
         // ========== BUILD RECEIPT DATA ==========
         const receiptData = {
@@ -2612,7 +2640,7 @@ async function saveReceiptToServerthenhide() {
             date: date,
             items: items.map(item => ({
                 id: item.id || '', name: item.name, type: item.type || 'product', quantity: item.quantity || 1,
-                price: item.price || 0, paymentType: paymentTypeDisplay, customerName: customerName,
+                price: itemprices, paymentType: paymentTypeDisplay, customerName: customerName,
                 taxRate: taxRate, taxAmount: (item.price * (taxRate / 100))
             })),
             customerName: customerName || 'Unknown',
@@ -2624,13 +2652,13 @@ async function saveReceiptToServerthenhide() {
             advancePaymentDate: null,
             paymentTypeDisplay: paymentTypeDisplay,
             source: 'custom',
-            business_id: currentBusinessId
+            
         };
 
         // ========== CHECK IF RECEIPT EXISTS SECURELY ==========
-        const { data: existingReceipt, error: checkError } = await client.rpc('get_customer_receipt_secure', {
+        const { data: existingReceipt, error: checkError } =  await callSecureRPC('get_customer_receipt_secure', {
             p_receipt_id: receiptId,
-            p_business_id: currentBusinessId
+            
         });
         if (checkError) throw checkError;
 
@@ -2648,7 +2676,7 @@ async function saveReceiptToServerthenhide() {
             advance_payment_amount: receiptData.advancePaymentAmount || 0,
             advance_payment_date: receiptData.advancePaymentDate || null,
             payment_type_display: receiptData.paymentTypeDisplay || 'Cash',
-            business_id: currentBusinessId,
+           
             source: receiptData.source || 'custom',
             updated_at: new Date().toISOString()
         };
@@ -2656,20 +2684,21 @@ async function saveReceiptToServerthenhide() {
         let result;
         if (existingReceipt) {
             // 🔥 UPDATE existing securely
-            const { data, error } = await client.rpc('update_customer_receipt_secure', {
+            const { data, error } =  await callSecureRPC('update_customer_receipt_secure', {
                 p_receipt_id: receiptId,
                 p_record: fullReceipt,
-                p_business_id: currentBusinessId
+                
             });
             if (error) throw error;
             result = data;
             console.log('✅ Receipt updated securely in customer_receipts:', receiptId);
         } else {
             // 🔥 INSERT new securely
-            const { data, error } = await client.rpc('insert_customer_receipt_secure', {
+            const { data, error } =  await callSecureRPC('insert_customer_receipt_secure', {
                  p_user_id: currentUserId,
                 p_record: fullReceipt,
-                p_business_id: currentBusinessId
+                
+                
             });
             if (error) throw error;
             result = data;
@@ -2681,6 +2710,28 @@ async function saveReceiptToServerthenhide() {
         document.getElementById('receiptTotalAmount').textContent = formatCurrency(total);
         document.getElementById('receiptSubtotal').textContent = formatCurrency(subtotal);
         document.getElementById('receiptTax').textContent = formatCurrency(taxAmount);
+        let savedToken = '';
+        if (typeof result === 'string') {
+            try { result = JSON.parse(result); } catch(e){}
+        }
+        savedToken = result?.public_token || '';
+
+        if (savedToken) {
+            // Update the global receipt data so the share button picks it up
+            if (typeof receiptData === 'object' && receiptData !== null) {
+                receiptData.public_token = savedToken;
+            }
+            if (typeof currentCustomReceiptData === 'object' && currentCustomReceiptData !== null) {
+                currentCustomReceiptData.public_token = savedToken;
+            }
+            
+            // Regenerate the QR code with the fresh token
+            await generateReceiptQRCode({ 
+                receipt_id: receiptId, 
+                public_token: savedToken 
+            });
+            console.log('✅ QR code updated with fresh token:', savedToken);
+        }
 
         if (typeof currentCustomReceiptData !== 'undefined') {
             currentCustomReceiptData = {
@@ -3374,10 +3425,10 @@ async function loadFilteredReceipts(filters = {}) {
         const currentBusinessId =
             currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
-        const { data, error } = await client.rpc(
+        const { data, error } =  await callSecureRPC(
             'get_filtered_combined_receipts_secure',
             {
-                 p_business_id:   null,
+                
                 p_receipt_id:    filters.receiptId || null,
                 p_customer_name: customerName,
                 p_date:          filters.filterDate || null,
@@ -3578,6 +3629,7 @@ document.getElementById('saveReceiptModificationsBtn')?.addEventListener('click'
             return;
         }
 const currentUserId = await getcurrentUserId();
+const publicToken = crypto.randomUUID().replace(/-/g, '').substring(0, 16);
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
         const saleId = document.getElementById('receiptSaleId')?.textContent.trim();
         const advanceText = document.getElementById('receiptAdvanceValueInput')?.value.trim() || "0";
@@ -3585,21 +3637,21 @@ const currentUserId = await getcurrentUserId();
         const balanceText = document.getElementById('receiptBalanceValueInput')?.value.trim() || "0";
 
         // 🔥 1. CHECK IF RECEIPT EXISTS SECURELY
-        const { data: existingSales, error: checkError } = await client.rpc('get_sales_by_receipt_id_secure', {
+        const { data: existingSales, error: checkError } =  await callSecureRPC('get_sales_by_receipt_id_secure', {
             p_receipt_id: saleId,
-            p_business_id: currentBusinessId
+            
         });
 
         if (checkError) throw checkError;
 
         if (existingSales && existingSales.length > 0) {
             // 🔥 2. UPDATE EXISTING RECEIPT SECURELY
-            const { error: updateError } = await client.rpc('update_sales_by_receipt_id_secure', {
+            const { error: updateError } =  await callSecureRPC('update_sales_by_receipt_id_secure', {
                 p_receipt_id: saleId,
                 p_advance_payment: parseFloat(advanceText) || 0,
                 p_amount_paid: parseFloat(paidText) || 0,
                 p_balance_due: parseFloat(balanceText) || 0,
-                p_business_id: currentBusinessId
+                
             });
 
             if (updateError) throw updateError;
@@ -3623,15 +3675,17 @@ const currentUserId = await getcurrentUserId();
                 advance_payment: parseFloat(advanceText) / (items.length || 1) || 0,
                 amount_paid: parseFloat(paidText) / (items.length || 1) || 0,
                 balance_due: parseFloat(balanceText) / (items.length || 1) || 0,
-                business_id: currentBusinessId,
+               
                 username: currentUser?.username || 'Unknown',
                 created_at: new Date().toISOString()
             }));
 
-            const { error: insertError } = await client.rpc('insert_sales_bulk_secure', {
+            const { error: insertError } =  await callSecureRPC('insert_sales_bulk_secure', {
                  p_user_id: currentUserId,
                 p_records: salesToInsert,
-                p_business_id: currentBusinessId
+                
+                
+
             });
 
             if (insertError) throw insertError;
@@ -3669,9 +3723,9 @@ async function openReceiptFromList(receiptId) {
         };
 
         // ========== 1. SEARCH customer_receipts SECURELY ==========
-        const { data: customReceipt, error: customError } = await client.rpc('get_customer_receipt_secure', {
+        const { data: customReceipt, error: customError } =  await callSecureRPC('get_customer_receipt_secure', {
             p_receipt_id: receiptId,
-            p_business_id: currentBusinessId
+            
         });
 
         if (!customError && customReceipt) {
@@ -3709,9 +3763,9 @@ async function openReceiptFromList(receiptId) {
 
         // ========== 2. SEARCH sales SECURELY (if not found above) ==========
         if (!receiptData) {
-            const { data: salesData, error: salesError } = await client.rpc('get_sales_by_receipt_id_secure', {
+            const { data: salesData, error: salesError } =  await callSecureRPC('get_sales_by_receipt_id_secure', {
                 p_receipt_id: receiptId,
-                p_business_id: currentBusinessId
+                
             });
 
             if (!salesError && salesData && salesData.length > 0) {
@@ -3752,9 +3806,9 @@ async function openReceiptFromList(receiptId) {
 
         // ========== 3. SEARCH credit_sales SECURELY (if still not found) ==========
         if (!receiptData) {
-            const { data: creditData, error: creditError } = await client.rpc('get_credit_sale_by_receipt_id_secure', {
+            const { data: creditData, error: creditError } =  await callSecureRPC('get_credit_sale_by_receipt_id_secure', {
                 p_receipt_id: receiptId,
-                p_business_id: currentBusinessId
+                
             });
 
             if (!creditError && creditData) {
@@ -4201,8 +4255,8 @@ async function loadCustomerReceipts() {
 
             if (currentBusinessId) {
                 // 🔥 SECURE FETCH: Get customer receipts list in ONE RLS-proof call
-                const { data, error } = await client.rpc('get_customer_receipts_list_secure', {
-                    p_business_id: currentBusinessId
+                const { data, error } =  await callSecureRPC('get_customer_receipts_list_secure', {
+                    
                 });
 
                 if (!error && data) {
@@ -4293,9 +4347,9 @@ document.getElementById('searchCustomerReceiptBtn').addEventListener('click', as
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
         // ========== 1. SEARCH customer_receipts table SECURELY ==========
-        const { data: customReceipt, error: receiptError } = await client.rpc('get_customer_receipt_secure', {
+        const { data: customReceipt, error: receiptError } =  await callSecureRPC('get_customer_receipt_secure', {
             p_receipt_id: id,
-            p_business_id: currentBusinessId
+            
         });
 
         if (!receiptError && customReceipt) {
@@ -4332,9 +4386,9 @@ document.getElementById('searchCustomerReceiptBtn').addEventListener('click', as
             return;
         }
 
-        const { data: salesData, error: salesError } = await client.rpc('get_sales_by_receipt_id_secure', {
+        const { data: salesData, error: salesError } =  await callSecureRPC('get_sales_by_receipt_id_secure', {
             p_receipt_id: id,
-            p_business_id: currentBusinessId
+            
         });
 
         if (!salesError && salesData && salesData.length > 0) {
@@ -4650,7 +4704,7 @@ if (receiptBusinessLogo) {
         const calculatedTotalAmount = calculatedSubtotal + calculatedTaxTotal;
 
         // 7. Payment Type
-        let paymentTypeDisplay = translatePaymentType('Cash');
+        let paymentTypeDisplay = translatePaymentType(data.paymentTypeDisplay || data.paymentType || 'Cash');
 
         if (data.items && data.items.length > 0) {
             const firstPaymentType = data.items[0]?.paymentType;
@@ -4815,9 +4869,9 @@ if (receiptBusinessLogo) {
                 const qrImg = document.getElementById('receiptQRCode');
                 if (qrImg) {
                     const receiptId = data.receiptId || data.id || 'NEW-RCPT';
-                    const businessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || 'unknown';
+                    const public_token = data.public_token || '';
                     
-                 const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&bid=${encodeURIComponent(businessId)}`;
+                 const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&token=${encodeURIComponent(public_token || "")}`;
 
                     const qr = new QRious({
                         value: viewUrl,
@@ -5015,13 +5069,10 @@ document.getElementById('shareReceiptBtn').addEventListener('click', async () =>
         const receiptId =
             document.getElementById('receiptSaleId').textContent;
 
-        const businessId =
-            currentUser?.business_id ||
-            businessInfo?.id ||
-            await getBusinessId();
+     const public_token = data.public_token || '';
 
         const viewUrl =
-            `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&bid=${encodeURIComponent(businessId)}`;
+            `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&token=${encodeURIComponent(public_token || "")}`;
 
         if (navigator.share) {
             await navigator.share({

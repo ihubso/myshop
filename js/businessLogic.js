@@ -272,7 +272,7 @@ async function addItem() {
         price:        isNaN(price)     ? null : price,
         cost_price:   isNaN(costPrice) ? null : costPrice,
         barcode:      barcode || null,
-        image:    imageUrl,
+        image_url:    imageUrl,
         date_added:   dateAdded,
         tax_rate:     taxRate,
         type:         selectedType,
@@ -298,12 +298,12 @@ async function addItem() {
         const client = getSB();
         if (!client) throw new Error('Database not connected');
 
-        const { data: savedItemData, error: insertError } = await client.rpc(
+        const { data: savedItemData, error: insertError } =  await callSecureRPC(
             'insert_stock_secure',
             {
                 p_user_id:     currentUserId,
                 p_record:      newItem,
-                p_business_id: businessId
+               
             }
         );
 
@@ -327,7 +327,7 @@ async function addItem() {
 
         // ── 8. History (best effort) ─────────────────────────────
         try {
-            await client.rpc('insert_stock_history_secure', {
+             await callSecureRPC('insert_stock_history_secure', {
                 p_user_id: currentUserId,
                 p_record: {
                     item_name:       productName,
@@ -337,7 +337,7 @@ async function addItem() {
                     business_id:     businessId,
                     timestamp:       new Date().toISOString()
                 },
-                p_business_id: businessId
+               
             });
         } catch (historyErr) {
             console.warn('Stock history save warning:', historyErr);

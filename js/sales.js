@@ -128,6 +128,7 @@ async function recordSale() {
     const saleDate = new Date().toISOString().slice(0, 10);
     const advancePaymentDateInput = document.getElementById('advancePaymentDateInput');
     const advancePaymentDate = advancePaymentDateInput?.value || null;  
+   
     
     // ========== GET BUSINESS ID FOR MULTI-TENANT ==========
     const currentBusinessId = currentUser?.business_id || businessInfo?.id || null;
@@ -192,7 +193,7 @@ async function recordSale() {
 
     // ========== SHARED FIELDS FOR ALL SALE TYPES ==========
     const sharedFields = {
-        business_id: currentBusinessId,
+       
         username,
         type: productType,
         receipt_id: simpleId,
@@ -342,12 +343,14 @@ async function recordSale() {
             const activeBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
             const currentUserId = await getcurrentUserId();
             const now = new Date().toISOString();
+           
 
             // ========== 1. SAVE SALE USING SECURE RPC ==========
-            const { data: savedSaleJson, error: saleError } = await client.rpc('insert_sale_secure', {
+            const { data: savedSaleJson, error: saleError } =  await callSecureRPC('insert_sale_secure', {
                 p_user_id: currentUserId,
                 p_record: sale,
-                p_business_id: activeBusinessId
+              
+                
             });
 
             if (saleError) throw new Error('Failed to save sale: ' + saleError.message);
@@ -377,10 +380,11 @@ async function recordSale() {
                     created_at: now
                 };
 
-                const { error: creditError } = await client.rpc('insert_credit_sale_secure', {
+                const { error: creditError } =  await callSecureRPC('insert_credit_sale_secure', {
                     p_user_id: currentUserId,
                     p_record: creditSale,
-                    p_business_id: activeBusinessId
+                   
+                    
                 });
 
                 if (creditError) {
@@ -411,10 +415,11 @@ async function recordSale() {
                     created_at: now
                 };
 
-                const { error: creditError } = await client.rpc('insert_credit_sale_secure', {
+                const { error: creditError } =  await callSecureRPC('insert_credit_sale_secure', {
                      p_user_id: currentUserId,
                     p_record: creditSaleEntry,
-                    p_business_id: activeBusinessId
+                 
+                    
                 });
 
                 if (creditError) {
@@ -429,10 +434,10 @@ async function recordSale() {
             if (productType === 'product') {
                 const newQuantity = Math.max(0, (parseFloat(stockItem.quantity) || 0) - quantity);
                 
-                const { error: stockError } = await client.rpc('update_stock_secure', {
+                const { error: stockError } =  await callSecureRPC('update_stock_secure', {
                     p_id: stockItem.id,
                     p_record: { quantity: newQuantity, hasbeensold: true },
-                    p_business_id: activeBusinessId
+                  
                 });
 
                 if (stockError) throw new Error('Failed to update stock: ' + stockError.message);
@@ -449,10 +454,10 @@ async function recordSale() {
                 timestamp: now
             };
 
-            const { error: historyError } = await client.rpc('insert_stock_history_secure', {
+            const { error: historyError } =  await callSecureRPC('insert_stock_history_secure', {
                  p_user_id: currentUserId,
                 p_record: historyData,
-                p_business_id: activeBusinessId
+               
             });
 
             if (historyError) {
@@ -1081,8 +1086,7 @@ async function loadSales(startDate, endDate) {
         }
 
         // 🔥 SECURE FETCH: Use the secure RPC to get sales in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_sales_by_date_range_secure', {
-            p_business_id: businessId,
+        const { data, error } =  await callSecureRPC('get_sales_by_date_range_secure', {
             p_start_date: startDate,
             p_end_date: endDate
         });
@@ -1143,6 +1147,7 @@ async function loadSales(startDate, endDate) {
                 unitPrice: sale.unit_price,
                 totalPrice: sale.total_price,
                 subtotal: sale.subtotal,
+                public_token: sale.public_token,
             };
 
             // Infer type if missing
@@ -1404,14 +1409,14 @@ async function saveSalesTargets() {
 
     try {
         // 🔥 Use the secure RPC function to update (Bypasses RLS connection drop)
-        const { error } = await client.rpc('update_business_info_secure', {
+        const { error } =  await callSecureRPC('update_business_info_secure', {
             p_id: currentBusinessId,
             p_record: {
                 weekly_target: weeklySalesTarget,
                 monthly_target: monthlySalesTarget,
                 updated_at: new Date().toISOString()
             },
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;
@@ -1453,19 +1458,19 @@ async function openLicenseModal() {
         </div>`;
 
     try {
-        const currentBusinessId = await getBusinessId();
-        if (!currentBusinessId) throw new Error('No business found. Please log in.');
-
-        const client = getSB();
+     const client = getSB();
         if (!client) throw new Error('Database not connected');
 
-        const { data: bizArray, error } = await client.rpc('get_business_info_secure', {
-            p_business_id: currentBusinessId
-        });
+        const { data, error } = await callSecureRPC(
+            'get_license_info_secure',
+            {}
+        );
+
         if (error) throw error;
 
-        const biz = bizArray && bizArray.length > 0 ? bizArray[0] : null;
-        if (!biz) throw new Error('Business not found');
+        const biz = Array.isArray(data) ? data[0] : data;
+
+        if (!biz) throw new Error('License information not found');
 
         // ---------- DOM refs ----------
         const badge      = document.getElementById('licenseStatusBadge');
@@ -1605,7 +1610,7 @@ function displaySelectedProductImage() {
     const selectedItem = stock.find(item => item.name.toLowerCase() === productName.toLowerCase());
 
     if (selectedItem && selectedItem.type === 'product') {
-        const imageUrl = selectedItem.imageUrl || selectedItem.image;
+        const imageUrl = selectedItem.imageUrl || selectedItem.image_url;
         
         if (imageUrl) {
             // Supabase Storage URLs are already full URLs

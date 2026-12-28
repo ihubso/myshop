@@ -1275,7 +1275,21 @@ function showHistoryDetailModal(title, itemName, year, type) {
         console.warn(`No ${type} history data`);
         return;
     }
- closeHistoryDetailModal();
+
+    const formatDateKey = date => {
+        if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+            return '';
+        }
+
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${date.getFullYear()}-${month}-${day}`;
+    };
+
+    const historyDates = history.map(entry => formatDateKey(entry.date)).filter(Boolean).sort();
+    const earliestDate = historyDates[0] || `${year}-01-01`;
+    const latestDate = historyDates[historyDates.length - 1] || `${year}-12-31`;
+
     // Create overlay
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay adaptive-modal';
@@ -1283,7 +1297,7 @@ function showHistoryDetailModal(title, itemName, year, type) {
 
     // Create modal content
     const modal = document.createElement('div');
-    modal.className = ' historyDetailModalcontent  modal-content text-white';
+    modal.className = 'modal-content text-white';
 
     let innerHtml = `
         <div class="flex justify-between items-start mb-6">
@@ -1294,6 +1308,20 @@ function showHistoryDetailModal(title, itemName, year, type) {
             <button id="closeDetailModal" class="p-2 hover:bg-white/10 rounded-full transition-colors">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
+        </div>
+        <div class="flex flex-wrap items-end gap-3 mb-4 p-3 rounded-lg bg-gray-800/60 border border-gray-700">
+            <div>
+                <label for="historyDateFrom" class="block text-xs text-gray-400 mb-1">From</label>
+                <input id="historyDateFrom" type="date" min="${earliestDate}" max="${latestDate}" class="bg-gray-900 text-white border border-gray-600 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500">
+            </div>
+            <div>
+                <label for="historyDateTo" class="block text-xs text-gray-400 mb-1">To</label>
+                <input id="historyDateTo" type="date" min="${earliestDate}" max="${latestDate}" class="bg-gray-900 text-white border border-gray-600 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500">
+            </div>
+            <button id="clearHistoryDateFilter" type="button" class="px-3 py-2 text-sm text-gray-300 border border-gray-600 rounded-lg hover:bg-gray-700 transition-colors">
+                Clear
+            </button>
+            <p id="historyFilterStatus" class="text-sm text-gray-400 ml-auto" aria-live="polite">${history.length} records</p>
         </div>
         <div id="modalHistoryContent">
     `;
@@ -1326,7 +1354,7 @@ function showHistoryDetailModal(title, itemName, year, type) {
             `;
             history.forEach(sale => {
                 innerHtml += `
-                    <tr class="hover:bg-gray-800/50">
+                    <tr class="hover:bg-gray-800/50" data-history-row data-history-date="${formatDateKey(sale.date)}" data-history-quantity="${sale.quantity}" data-history-total="${sale.total}">
                         <td class="px-4 py-3 whitespace-nowrap text-sm">
                             ${sale.date.toLocaleDateString()}<br>
                             <span class="text-xs text-gray-500">${sale.date.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
@@ -1345,14 +1373,19 @@ function showHistoryDetailModal(title, itemName, year, type) {
                     </tr>
                 `;
             });
+            innerHtml += `
+                <tr id="historyNoResultsRow" class="hidden">
+                    <td colspan="5" class="px-4 py-8 text-center text-gray-400">No records found for the selected date range.</td>
+                </tr>
+            `;
             // Footer summary row
             innerHtml += `
                         </tbody>
                         <tfoot class="bg-gray-800 sticky bottom-0 border-t border-gray-700">
                             <tr>
                                 <td class="px-4 py-3 text-sm font-semibold text-gray-300">Totals</td>
-                                <td class="px-4 py-3 text-sm font-semibold text-gray-300">${totalQuantity}</td>
-                                <td class="px-4 py-3 text-sm font-semibold text-gray-300">${formatCurrency(totalRevenue)}</td>
+                                <td id="historyTotalQuantity" class="px-4 py-3 text-sm font-semibold text-gray-300">${totalQuantity}</td>
+                                <td id="historyTotalRevenue" class="px-4 py-3 text-sm font-semibold text-gray-300">${formatCurrency(totalRevenue)}</td>
                                 <td colspan="2" class="px-4 py-3"></td>
                             </tr>
                         </tfoot>
@@ -1379,7 +1412,7 @@ function showHistoryDetailModal(title, itemName, year, type) {
                 const badgeClass = isNeutral ? 'bg-blue-900 text-blue-200' : (isReduction ? 'bg-orange-900 text-orange-200' : 'bg-green-900 text-green-200');
                 const sign = isNeutral ? '' : (isReduction ? '-' : '+');
                 innerHtml += `
-                    <tr class="hover:bg-gray-800/50">
+                    <tr class="hover:bg-gray-800/50" data-history-row data-history-date="${formatDateKey(entry.date)}">
                         <td class="px-4 py-3 whitespace-nowrap text-sm">
                             ${entry.date.toLocaleDateString()}<br>
                             <span class="text-xs text-gray-500">${entry.date.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</span>
@@ -1404,7 +1437,13 @@ function showHistoryDetailModal(title, itemName, year, type) {
                     </tr>
                 `;
             });
-            innerHtml += `</tbody> </table> </div>`;
+            innerHtml += `
+                    <tr id="historyNoResultsRow" class="hidden">
+                        <td colspan="4" class="px-4 py-8 text-center text-gray-400">No records found for the selected date range.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>`;
         }
     }
 
@@ -1427,6 +1466,67 @@ function showHistoryDetailModal(title, itemName, year, type) {
     closeBtn.onclick = () => overlay.remove();
     overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
 
+    const dateFromInput = document.getElementById('historyDateFrom');
+    const dateToInput = document.getElementById('historyDateTo');
+    const clearDateFilterBtn = document.getElementById('clearHistoryDateFilter');
+    const filterStatus = document.getElementById('historyFilterStatus');
+    const historyRows = Array.from(modal.querySelectorAll('[data-history-row]'));
+    const noResultsRow = document.getElementById('historyNoResultsRow');
+    const totalQuantityEl = document.getElementById('historyTotalQuantity');
+    const totalRevenueEl = document.getElementById('historyTotalRevenue');
+
+    const applyHistoryDateFilter = () => {
+        const fromDate = dateFromInput.value;
+        const toDate = dateToInput.value;
+
+        if (fromDate && toDate && fromDate > toDate) {
+            dateToInput.setCustomValidity('The end date must be on or after the start date.');
+            dateToInput.reportValidity();
+            return;
+        }
+
+        dateToInput.setCustomValidity('');
+        let visibleCount = 0;
+        let visibleQuantity = 0;
+        let visibleRevenue = 0;
+
+        historyRows.forEach(row => {
+            const rowDate = row.dataset.historyDate;
+            const isInRange = (!fromDate || rowDate >= fromDate) && (!toDate || rowDate <= toDate);
+            row.classList.toggle('hidden', !isInRange);
+
+            if (isInRange) {
+                visibleCount++;
+                if (type === 'sale') {
+                    visibleQuantity += Number(row.dataset.historyQuantity) || 0;
+                    visibleRevenue += Number(row.dataset.historyTotal) || 0;
+                }
+            }
+        });
+
+        if (noResultsRow) {
+            noResultsRow.classList.toggle('hidden', visibleCount > 0);
+        }
+        if (filterStatus) {
+            filterStatus.textContent = `${visibleCount} of ${history.length} records`;
+        }
+        if (totalQuantityEl) {
+            totalQuantityEl.textContent = visibleQuantity;
+        }
+        if (totalRevenueEl) {
+            totalRevenueEl.textContent = formatCurrency(visibleRevenue);
+        }
+    };
+
+    dateFromInput.addEventListener('change', applyHistoryDateFilter);
+    dateToInput.addEventListener('change', applyHistoryDateFilter);
+    clearDateFilterBtn.onclick = () => {
+        dateFromInput.value = '';
+        dateToInput.value = '';
+        dateToInput.setCustomValidity('');
+        applyHistoryDateFilter();
+    };
+
     // Print button
     const printBtn = document.getElementById('printHistoryBtn');
     printBtn.onclick = () => {
@@ -1447,8 +1547,11 @@ function showHistoryDetailModal(title, itemName, year, type) {
         // History content
         const historyContent = document.getElementById('modalHistoryContent');
         const clonedContent = historyContent.cloneNode(true);
+        clonedContent.querySelectorAll('[data-history-row].hidden').forEach(row => row.remove());
+        clonedContent.querySelectorAll('#historyNoResultsRow.hidden').forEach(row => row.remove());
         printableDiv.appendChild(clonedContent);
-       const tfoot = clonedContent.querySelector('tfoot');
+
+        const tfoot = clonedContent.querySelector('tfoot');
         if (tfoot) {
             tfoot.classList.remove('sticky', 'bottom-0', 'bg-gray-800'); // Remove UI-specific styles
             tfoot.style.backgroundColor = '#f3f4f6'; // Light gray background for print

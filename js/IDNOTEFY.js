@@ -53,9 +53,9 @@ async function showNotificationMessageOnly() {
         console.log('🏢 Using business_id:', businessId);
         
         // 🔥 SECURE FETCH: Use the secure RPC to get the notification in ONE call
-        const { data: notification, error } = await client.rpc('get_notification_secure', {
+        const { data: notification, error } =  await callSecureRPC('get_notification_secure', {
             p_notification_id: notificationId,
-            p_business_id: businessId
+           
         });
         
         if (error || !notification) {
@@ -83,7 +83,7 @@ async function showNotificationMessageOnly() {
         if (notification.id && !notification.is_read) {
             client.rpc('mark_notification_read_secure', {
                 p_notification_id: notification.id,
-                p_business_id: businessId
+               
             }).then(() => console.log('✅ Marked notification as read'))
               .catch(err => console.warn('Could not mark as read:', err));
         }

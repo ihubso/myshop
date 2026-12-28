@@ -1,6 +1,10 @@
 // ============================================
 // 🛡️ GATEKEEPER — resilient auto-login
 // One file. No fingerprint. No crypto. Server-checked.
+// Matches the session-only server contract:
+//   - sessionToken is the only identity
+//   - business_id is NEVER returned to the client
+//   - verify_device returns BOTH license + device verdicts
 // ============================================
 
 const AUTH_URL = `${window.ENV?.MYSHOPSUPABASE_URL}/functions/v1/auth-login`;
@@ -90,18 +94,17 @@ function hardSignOut(reason = '1') {
         'currentRole', 'setup_completed', 'loginMethod', 'googleLoggedIn',
         'licensePlan', 'licenseStatus', 'licenseExpires', 'licenseDaysLeft',
         'lastSessionNonce', 'sessionSalt', 'businessInfo',
-        // ✅ FIX: clear pending multi-step flow keys too
         'pendingGoogleUser', 'pendingSignupEmail', 'resetEmail', 'redirectAfterLogin',
     ];
     wipe.forEach(k => {
         try { localStorage.removeItem(k); } catch (_) {}
     });
 
-    // ✅ FIX: clear in-memory window state
     window.currentUser = null;
     window.businessInfo = null;
     window._lastGoogleCredential = null;
     window._deviceLimitBusinessId = null;
+    window._deviceLimitChallenge = null;
     window._deviceLimitRetryCallback = null;
 
     window.location.href = `/login/?singaginpls=${reason}`;
@@ -110,6 +113,15 @@ function hardSignOut(reason = '1') {
 // ────────────────────────────────────────────
 // Auto-login with retry + backoff
 // Returns a session object or throws a tagged error
+//
+// ✅ FIX: calls verify_device, which now returns BOTH:
+//    - { authorized, deviceLimit, licenseValid, licenseError,
+//        maxDevices, currentDevices, licenseData }
+//    - { success, valid, userData, businessInfo }   ← only from `verify`
+//
+// We use verify_device (device + license) then `verify` for the user
+// payload. Two calls, both with sessionToken — business_id never
+// crosses the wire.
 // ────────────────────────────────────────────
 async function verifySessionWithRetry(maxAttempts = 3) {
     const token = localStorage.getItem('sessionToken');
@@ -128,66 +140,81 @@ async function verifySessionWithRetry(maxAttempts = 3) {
     let lastErr = null;
     for (let i = 1; i <= maxAttempts; i++) {
         try {
-            const res = await callAuth('verify', {
+        
+            const v = await callAuth('verify', {
                 sessionToken: token,
                 deviceFingerprint: fingerprint,
             });
 
-            // ── 200 = happy path ──
-            // ✅ FIX: also require success !== false for defensive parsing
-            if (res.ok && res.data?.valid && res.data.success !== false) {
-                return {
-                    userData: res.data.userData,
-                    businessInfo: res.data.businessInfo,
-                };
-            }
-
-            // ── 401 = token dead, do NOT retry ──
-            if (res.status === 401) {
+            if (v.status === 401) {
                 throw Object.assign(
-                    new Error(res.data?.error || 'Session rejected'),
+                    new Error(v.data?.error || 'Session rejected'),
                     { kind: 'unauthorized' }
                 );
             }
 
-            // ✅ FIX: 403 = permanent device/license failure, do NOT retry
-            if (res.status === 403) {
-                const data = res.data || {};
-                if (data.deviceLimit) {
+            if (v.status === 403) {
+                const d = v.data || {};
+                if (d.deviceLimit) {
                     throw Object.assign(
                         new Error('Device not authorized'),
                         { kind: 'device_not_authorized' }
                     );
                 }
-                if (data.requiresUpgrade) {
+                throw Object.assign(
+                    new Error(d.error || 'Forbidden'),
+                    { kind: 'unauthorized' }
+                );
+            }
+
+            if (v.status === 404) {
+                throw Object.assign(
+                    new Error(v.data?.error || 'User not found'),
+                    { kind: 'unauthorized' }
+                );
+            }
+
+            if (!v.ok || !v.data?.success || !v.data?.valid) {
+                // 200 but unexpected body — retry
+                lastErr = new Error(v.data?.error || `HTTP ${v.status}`);
+                console.warn(`🔁 Gatekeeper attempt ${i}/${maxAttempts} (verify) failed:`, lastErr.message);
+            } else {
+      
+                const lic = await callAuth('verify_license', { sessionToken: token });
+
+                if (lic.status === 401) {
                     throw Object.assign(
-                        new Error(data.error || 'License required'),
-                        { kind: 'license_required' }
+                        new Error(lic.data?.error || 'Session rejected'),
+                        { kind: 'unauthorized' }
                     );
                 }
-                // Unknown 403 — treat as unauthorized
-                throw Object.assign(
-                    new Error(data.error || 'Forbidden'),
-                    { kind: 'unauthorized' }
-                );
-            }
 
-            // ── 404 = user gone, do NOT retry ──
-            if (res.status === 404) {
-                throw Object.assign(
-                    new Error(res.data?.error || 'User not found'),
-                    { kind: 'unauthorized' }
-                );
-            }
+                if (lic.ok && lic.data?.success) {
+                    const isValid = lic.data.valid === true;
+                    if (!isValid) {
+                        throw Object.assign(
+                            new Error(
+                                lic.data.licenseData?.status === 'expired'
+                                    ? 'License expired'
+                                    : 'No active license'
+                            ),
+                            { kind: 'license_required', licenseData: lic.data.licenseData }
+                        );
+                    }
+                }
 
-            // Anything else (500, 502, weird body) — retry
-            lastErr = new Error(res.data?.error || `HTTP ${res.status}`);
-            console.warn(`🔁 Gatekeeper attempt ${i}/${maxAttempts} failed:`, lastErr.message);
+                return {
+                    userData: v.data.userData,
+                    businessInfo: v.data.businessInfo,
+                    licenseData: lic.data?.licenseData || null,
+                };
+            }
         } catch (err) {
             // Never retry permanent failures
             if (err.kind === 'unauthorized' ||
                 err.kind === 'device_not_authorized' ||
-                err.kind === 'license_required') {
+                err.kind === 'license_required' ||
+                err.kind === 'no_token') {
                 throw err;
             }
             lastErr = err;
@@ -213,14 +240,11 @@ async function runGatekeeper() {
 
     const attempt = async () => {
         try {
-            const { userData, businessInfo } = await verifySessionWithRetry(3);
-
-            // Hydrate window + localStorage
+            const { userData, businessInfo, licenseData } = await verifySessionWithRetry(3);
             window.currentUser = {
                 id: userData.userId,
                 username: userData.username,
                 role: userData.role,
-                business_id: userData.businessId,
                 email: userData.email,
                 full_name: userData.fullName,
                 photo: userData.photo || userData.photo_url || '/image/default_user.png',
@@ -229,6 +253,7 @@ async function runGatekeeper() {
                 surname: userData.surname,
                 is_owner: userData.is_owner,
                 isOwner: userData.isOwner,
+                track_id: userData.track_id,
                 permissions: userData.permissions || [],
             };
 
@@ -241,8 +266,8 @@ async function runGatekeeper() {
             }
 
             window.businessInfo = businessInfo;
+            window.licenseData  = licenseData || null;
 
-            // ✅ FIX: don't let a websocket failure fake a network error
             try {
                 if (typeof connectWebSocket === 'function') {
                     await connectWebSocket();
@@ -252,9 +277,15 @@ async function runGatekeeper() {
             }
 
             localStorage.setItem('setup_completed', 'true');
+            localStorage.setItem('giftidloki', window.currentUser.track_id || '');
             if (businessInfo?.license_plan) {
                 localStorage.setItem('licensePlan', businessInfo.license_plan);
                 localStorage.setItem('licenseStatus', businessInfo.license_status);
+            }
+            if (licenseData) {
+                try {
+                    localStorage.setItem('licenseData', JSON.stringify(licenseData));
+                } catch (_) {}
             }
 
             console.log('✅ Gatekeeper passed for', userData.username);
@@ -274,14 +305,18 @@ async function runGatekeeper() {
 
             if (err.kind === 'device_not_authorized') {
                 console.warn('🚪 Device no longer authorized — signing out');
-                hardSignOut('4');   // ← login page reason 4 = "device no longer authorized"
+                hardSignOut('4');   // login page reason 4 = "device no longer authorized"
                 return false;
             }
 
             if (err.kind === 'license_required') {
                 console.warn('💳 License invalid — redirecting to pricing');
                 if (overlay) overlay.style.display = 'none';
-                window.location.href = '/pricing/?from=gatekeeper';
+                // ✅ FIX: include business slug (from window.businessInfo,
+                // which verify populated) so /pricing/ can show the right brand.
+                const slug = window.businessInfo?.slug || 'shop';
+                window.location.href =
+                    `/pricing/?business=${encodeURIComponent(slug)}&from=gatekeeper`;
                 return false;
             }
 
@@ -295,7 +330,6 @@ async function runGatekeeper() {
                     if (overlay) overlay.style.display = 'block';
                     attempt();
                 },
-                // ✅ FIX: use reason '1' (neutral) instead of '2' for manual signout
                 () => hardSignOut('1')
             );
             return false;

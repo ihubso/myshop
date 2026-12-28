@@ -6,77 +6,7 @@
         }
     }
 
-window.removeModalAssociate = async function(username) {
-    if (!currentUser || currentUser.role !== 'administrator') {
-        showMessageModal(translations[currentLanguage]?.onlyAdminsCanRemoveAssociates || 'Only administrators can remove associates.');
-        return;
-    }
 
-    if (!confirm(`Are you sure you want to remove ${username}?`)) return;
-
-    const client = getSB();
-    if (!client) {
-        showMessageModal('Database connection failed.');
-        return;
-    }
-
-    try {
-        const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
-        if (!currentBusinessId) {
-            showMessageModal('No business ID found.');
-            return;
-        }
-
-        // 🔥 SECURE DELETE: Use the secure RPC to delete the user in ONE RLS-proof call
-        // The RPC internally sets the context and ensures the user belongs to this business
-        const { error } = await client.rpc('delete_user_secure', {
-            p_username: username,
-            p_business_id: currentBusinessId
-        });
-
-        if (error) throw new Error(error.message);
-
-        if (typeof loadUsers === 'function') await loadUsers();
-        if (typeof rendersalesAssociates === 'function') rendersalesAssociates();
-        showMessageModal('User deleted successfully!');
-
-    } catch (error) {
-        console.error('Error deleting user:', error);
-        showMessageModal((translations[currentLanguage]?.failedToDeleteUser || 'Failed to delete user') + ': ' + error.message);
-    }
-};
-
-window.removeAssociate = async function(username) {
-    const client = getSB();
-    if (!client) {
-        showMessageModal('Database connection failed.');
-        return;
-    }
-
-    try {
-        const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
-        if (!currentBusinessId) {
-            showMessageModal('No business ID found.');
-            return;
-        }
-
-        // 🔥 SECURE DELETE: Use the secure RPC to delete the user in ONE RLS-proof call
-        const { error } = await client.rpc('delete_user_secure', {
-            p_username: username,
-            p_business_id: currentBusinessId
-        });
-
-        if (error) throw new Error(error.message);
-
-        if (typeof loadUsers === 'function') await loadUsers();
-        if (typeof renderAssociates === 'function') renderAssociates();
-        showMessageModal('User removed successfully!');
-
-    } catch (error) {
-        console.error('Error deleting user:', error);
-        showMessageModal((translations[currentLanguage]?.failedToDeleteUser || 'Failed to delete user') + ': ' + error.message);
-    }
-};
 
 
 
@@ -187,9 +117,9 @@ window.showManagerProfile = async function (username) {
         }
 
         // ── 2. Fetch user + stats in ONE call (same as sales associate modal) ──
-        const { data: profileData, error } = await client.rpc('get_user_profile_secure', {
+        const { data: profileData, error } =  await callSecureRPC('get_user_profile_secure', {
             p_username: username,
-            p_business_id: currentBusinessId,
+            
         });
 
         if (error || !profileData?.user) {

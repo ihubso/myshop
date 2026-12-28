@@ -74,36 +74,9 @@ async function decryptData(encryptedObj) {
 // ============================================
 
 async function getBusinessId() {
-    // 1. Gate-populated, always fresh
-    if (window.currentUser?.business_id) return window.currentUser.business_id;
-    if (window.businessInfo?.id) return window.businessInfo.id;
-
-    // 2. Legacy fallback
-    const raw = localStorage.getItem('businessId');
-    if (!raw) return null;
-
-    try {
-        const parsed = JSON.parse(raw);
-
-        // Encrypted blob (legacy)
-        if (parsed && typeof parsed === 'object' && parsed.iv && parsed.data) {
-            const decrypted = await decryptData(parsed);
-            if (decrypted?.id) return decrypted.id;
-
-            console.warn('⚠️ Removing corrupted encrypted businessId');
-            localStorage.removeItem('businessId');
-            return null;
-        }
-
-        // Plain string wrapped in quotes (also legacy)
-        if (typeof parsed === 'string') return parsed;
-    } catch (e) {
-        // Not JSON — plain UUID string
-    }
-
+    const raw = "0202456789";
     return raw;
 }
-
 async function getcurrentUserId() {
     // 1. Gate-populated, always fresh
     if (window.currentUser?.id) return window.currentUser.id;

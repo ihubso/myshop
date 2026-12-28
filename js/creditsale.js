@@ -385,6 +385,7 @@ window.closeRecordPaymentModal = function() {
 };
 
 async function processPayment(sale, amount, date, newTotalPaid, paymentMethod) {
+   
     try {
         if (typeof showLoading === 'function') showLoading();
 
@@ -396,6 +397,7 @@ async function processPayment(sale, amount, date, newTotalPaid, paymentMethod) {
 
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
         const currentUserId = await getcurrentUserId();
+        
 
         // 🔥 FIX 1: Safely parse payments if it's a JSON string from the database
         let currentPayments = [];
@@ -466,10 +468,10 @@ if (originalTotalAmount <= 0 && totalAmount > 0) {
     updateData.price = totalAmount / (parseFloat(sale.quantity) || 1);
 }
 
-        const { error: creditUpdateError } = await client.rpc('update_credit_sale_secure', {
+        const { error: creditUpdateError } =  await callSecureRPC('update_credit_sale_secure', {
             p_id: sale.id,
             p_record: updateData,
-            p_business_id: currentBusinessId
+            
         });
 
         if (creditUpdateError) {
@@ -514,18 +516,18 @@ if (originalTotalAmount <= 0 && totalAmount > 0) {
             customer_name: sale.customerName || sale.customer_name,
             credit_sale_ref_id: sale.id,
             username: currentUser?.username || 'Unknown',
-            type: itemType, // 🔥 DYNAMIC: Uses actual product/service type
-            business_id: currentBusinessId,
+            type: itemType, 
             credit_remaining: sale.creditBalance,
             credit_status: sale.creditBalance > 0 ? 'partial' : 'paid',
             notes: `Payment recorded. Remaining balance: ${typeof formatCurrency === 'function' ? formatCurrency(sale.creditBalance) : sale.creditBalance}`,
             created_at: new Date().toISOString()
         };
 
-        const { error: salesInsertError } = await client.rpc('insert_sale_secure', {
+        const { error: salesInsertError } =  await callSecureRPC('insert_sale_secure', {
            p_user_id: currentUserId,
             p_record: paymentSaleEntry,
-            p_business_id: currentBusinessId
+            
+            
         });
 
         if (salesInsertError) {
@@ -572,6 +574,7 @@ async function markCreditSaleAsPaid(creditSaleId) {
         try {
             const client = getSB();
             if (!client) throw new Error('Database connection not available');
+            
 
             const creditSale = creditSales.find(sale => String(sale.id) === String(creditSaleId));
             if (!creditSale) {
@@ -629,10 +632,10 @@ const remainingBalance = Math.max(0, totalAmount - totalPaid);
                 paid_amount: totalAmount
             };
             
-            const { error: creditUpdateError } = await client.rpc('update_credit_sale_secure', {
+            const { error: creditUpdateError } =  await callSecureRPC('update_credit_sale_secure', {
                 p_id: creditSaleId,
                 p_record: updateData,
-                p_business_id: currentBusinessId
+                
             });
 
             if (creditUpdateError) {
@@ -671,14 +674,15 @@ const remainingBalance = Math.max(0, totalAmount - totalPaid);
                     credit_sale_ref_id: creditSaleId,
                     username: currentUser?.username || 'Unknown',
                     type: itemType, // 🔥 DYNAMIC: Uses actual product/service type
-                    business_id: currentBusinessId,
+                   
                     created_at: new Date().toISOString()
                 };
 
-                const { error: saleInsertError } = await client.rpc('insert_sale_secure', {
+                const { error: saleInsertError } =  await callSecureRPC('insert_sale_secure', {
                     p_user_id: currentUserId,
                     p_record: finalPaymentEntry,
-                    p_business_id: currentBusinessId
+                    
+                    
                 });
 
                 if (saleInsertError) {

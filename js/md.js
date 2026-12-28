@@ -1,6 +1,3 @@
-// ============================================
-// 📱 MANAGE DEVICES LOGIC
-// ============================================
 
 async function openManageDevices() {
   
@@ -18,10 +15,6 @@ async function loadActiveDevices() {
         return;
     }
 
-    // ── Fingerprint: use the ONE shared implementation ──
-    // Do NOT hand-roll a fallback here — that's what caused "my device
-    // doesn't show as This Device". If it's missing, we can't safely
-    // compare, so show an error instead of guessing.
     let currentFingerprint = null;
     try {
         if (typeof getDeviceFingerprint === 'function') {
@@ -32,8 +25,8 @@ async function loadActiveDevices() {
     }
 
     // ── Fetch devices ──
-    const { data: devices, error } = await client.rpc('get_active_devices_secure', {
-        p_business_id: bizId
+    const { data: devices, error } =  await callSecureRPC('get_active_devices_secure', {
+        
     });
 
     if (error) {
@@ -125,7 +118,7 @@ function describeDevice(rawUserAgent) {
     return { label: '🖥️ Unknown Device', icon: 'fa-desktop' };
 }
 async function kickDevice(deviceFingerprint, deviceName) {
-    if (!confirm(`Are you sure you want to log out "${deviceName}"? They will be kicked out immediately and will need to log in again.`)) {
+    if (!await confirmAsync(`Are you sure you want to log out "${deviceName}"? They will be kicked out immediately and will need to log in again.`)) {
         return;
     }
 
@@ -161,4 +154,43 @@ async function kickDevice(deviceFingerprint, deviceName) {
         console.error('kickDevice error:', err);
         alert('⚠️ Something went wrong. Please try again.');
     }
+}
+async function kickAllOtherDevices() {
+    
+    await loadActiveDevices();
+  if (!await confirmAsync(
+    'Log out all other devices?\n\n' +
+    'Every other session for your account will be revoked. ' +
+    'You will need to log in again.'
+  )) {
+    return;
+  }
+
+  const sessionToken = localStorage.getItem('sessionToken');
+  if (!sessionToken) {
+    alert('Session expired. Please refresh and log in again.');
+    return;
+  }
+
+  try {
+    const result = await callAuthFunction('revoke_other_devices', {
+      sessionToken,
+    });
+
+    if (!result.success) {
+      alert(`❌ Failed to revoke: ${result.data?.error || 'Unknown error'}`);
+      return;
+    }
+
+    const n = result.data?.revoked_count ?? 0;
+    if (n === 0) {
+      alert('ℹ️ No other active devices were found.');
+    } else {
+      alert(`✅ Logged out ${n} other device${n === 1 ? '' : 's'}.`);
+    }
+
+  } catch (err) {
+    console.error('kickAllOtherDevices error:', err);
+    alert('⚠️ Something went wrong. Please try again.');
+  }
 }

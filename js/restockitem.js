@@ -135,8 +135,8 @@ async function confirmQuantityAction() {
         // 3. LAST RESORT: If local array fails, fetch directly from DB using SECURE RPC
         if (!originalItem && selectedItem.name && currentBusinessId) {
             console.warn('⚠️ Item not in local stock array. Fetching from DB...');
-            const { data: dbStock, error: dbError } = await client.rpc('get_stock_for_business', {
-                p_business_id: currentBusinessId
+            const { data: dbStock, error: dbError } =  await callSecureRPC('get_stock_for_business', {
+                
             });
             
             if (!dbError && dbStock) {
@@ -184,10 +184,10 @@ async function confirmQuantityAction() {
         }
 
         // 1. Update stock in Supabase using SECURE RPC
-        const { error: updateError } = await client.rpc('update_stock_secure', {
+        const { error: updateError } =  await callSecureRPC('update_stock_secure', {
             p_id: originalItem.id,
             p_record: { quantity: newQuantity },
-            p_business_id: currentBusinessId
+            
         });
 
         if (updateError) throw new Error('Failed to update stock: ' + updateError.message);
@@ -213,17 +213,17 @@ async function confirmQuantityAction() {
         }
 
         // 3. Add stock history using SECURE RPC
-        const { error: historyError } = await client.rpc('insert_stock_history_secure', {
+        const { error: historyError } =  await callSecureRPC('insert_stock_history_secure', {
              p_user_id: currentUserId,
             p_record: {
                 item_name: originalItem.name,
                 action: details ? `${actionText}: ${details}` : actionText,
                 quantity_change: quantityChange,
                 username: username,
-                business_id: currentBusinessId,
+               
                 timestamp: now
             },
-            p_business_id: currentBusinessId
+            
         });
 
         if (historyError) {

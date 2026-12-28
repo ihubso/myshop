@@ -29,9 +29,9 @@ async function executeWithRLS(callback) {
 
         console.log('🔐 Setting RLS context:', { userId, businessId });
 
-        const { error: contextError } = await client.rpc('set_current_context', {
+        const { error: contextError } =  await callSecureRPC('set_current_context', {
             p_user_id: userId,
-            p_business_id: businessId
+           
         });
 
         if (contextError) {
@@ -147,8 +147,8 @@ async function loadStockTOSAVE() {
         console.log('🔍 Loading stock for business:', currentBusinessId);
         
         // 🔥 Use the secure RPC function to bypass PgBouncer connection drops
-        const { data: freshStock, error } = await client.rpc('get_stock_for_business', {
-            p_business_id: currentBusinessId
+        const { data: freshStock, error } =  await callSecureRPC('get_stock_for_business', {
+            
         });
 
         if (error) {
@@ -206,8 +206,8 @@ async function loadStock() {
       const client = getSB();
       if (!client) throw new Error('Database connection not available');
 
-      const { data, error } = await client.rpc('get_stock_for_business', {
-        p_business_id: currentBusinessId
+      const { data, error } =  await callSecureRPC('get_stock_for_business', {
+        
       });
 
       if (error) throw new Error(error.message);
@@ -304,8 +304,8 @@ async function loadStockHistory(startDateStr, endDateStr) {
         console.log('🔍 Fetching stock history securely...');
         
         // 🔥 SECURE FETCH: Use the secure RPC to get history in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_stock_history_secure', {
-            p_business_id: currentBusinessId,
+        const { data, error } =  await callSecureRPC('get_stock_history_secure', {
+            
             p_start_date: startDateStr || null,
             p_end_date: formattedEndDate
         });
@@ -365,8 +365,8 @@ async function loadCreditSales() {
         console.log('🔍 Loading credit sales securely...');
 
         // 🔥 SECURE FETCH: Use the secure RPC to get credit sales in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_credit_sales_secure', {
-            p_business_id: currentBusinessId
+        const { data, error } =  await callSecureRPC('get_credit_sales_secure', {
+            
         });
 
         if (error) {
@@ -390,13 +390,14 @@ async function loadCreditSales() {
 async function loadBusinessInfo() {
     try {
         const businessId = await getBusinessId();
+          const sessionToken = localStorage.getItem("sessionToken") || "";
         
         if (businessId) {
             console.log('🔍 Loading business info for ID:', businessId);
             
             // Try Edge Function first
             const result = await callAuthFunction('get_business', {
-                businessId: businessId
+                sessionToken: sessionToken
             });
             
             if (result.success && result.data.businessInfo) {
@@ -428,8 +429,8 @@ async function loadBusinessInfo() {
         }
         
         // 🔥 SECURE FETCH: Use the secure RPC to get business info in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_business_info_secure', {
-            p_business_id: finalBusinessId
+        const { data, error } =  await callSecureRPC('get_business_info_secure', {
+
         });
         
         if (error) {
@@ -652,8 +653,8 @@ async function loadLoans() {
         console.log('🔍 Loading loans securely...');
 
         // 🔥 SECURE FETCH: Use the secure RPC to get loans in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_loans_secure', {
-            p_business_id: currentBusinessId
+        const { data, error } =  await callSecureRPC('get_loans_secure', {
+            
         });
 
         if (error) throw error;
@@ -693,8 +694,8 @@ async function loadLoansdata() {
         console.log('🔍 Loading loans data securely...');
 
         // 🔥 SECURE FETCH: Use the secure RPC to get loans in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_loans_secure', {
-            p_business_id: currentBusinessId
+        const { data, error } =  await callSecureRPC('get_loans_secure', {
+            
         });
 
         if (error) throw error;
@@ -739,8 +740,8 @@ async function loadExpenses() {
         console.log('🔍 Loading expenses securely...');
 
         // 🔥 SECURE FETCH: Use the secure RPC to get expenses in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_expenses_secure', {
-            p_business_id: currentBusinessId
+        const { data, error } =  await callSecureRPC('get_expenses_secure', {
+            
         });
 
         if (error) {
@@ -778,8 +779,8 @@ async function loadReminders() {
         console.log('🔍 Loading reminders securely...');
 
         // 🔥 SECURE FETCH: Use the secure RPC to get reminders in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_reminders_secure', {
-            p_business_id: currentBusinessId
+        const { data, error } =  await callSecureRPC('get_reminders_secure', {
+            
         });
 
         if (error) {
@@ -831,11 +832,10 @@ async function loadUsers() {
             return;
         }
 
-        console.log('🔍 Loading users for business:', currentBusinessId);
 
-        // 🔥 SECURE FETCH: Use the secure RPC to get all users in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_users_for_business_secure', {
-            p_business_id: currentBusinessId
+      
+        const { data, error } =  await callSecureRPC('get_users_for_business_secure', {
+            
         });
 
         if (error) {
@@ -879,8 +879,8 @@ async function loadTasks() {
         console.log('🔍 Loading tasks securely...');
 
         // 🔥 SECURE FETCH: Use the secure RPC to get tasks in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_tasks_secure', {
-            p_business_id: currentBusinessId
+        const { data, error } =  await callSecureRPC('get_tasks_secure', {
+            
         });
 
         if (error) {
@@ -951,8 +951,8 @@ async function loadSalesTargets() {
         }
         
         // 🔥 SECURE FETCH: Reuse the secure RPC we already created
-        const { data, error } = await client.rpc('get_business_info_secure', {
-            p_business_id: businessId
+        const { data, error } =  await callSecureRPC('get_business_info_secure', {
+           
         });
         
         if (error) throw error;

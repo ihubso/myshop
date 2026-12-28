@@ -834,7 +834,7 @@ const iconMap = {
 
             <!-- Plan / Subscription Section -->
             <div class="sidebar-plan-section">
-                <a href="/pricing/" class="plan-link" id="plan-badge-link">
+                <a onclick="openLicenseModal()" class="plan-link" id="plan-badge-link">
                     <span class="plan-icon">${icons.crown}</span>
                     <span id="current-plan-badge">Loading...</span>
                 </a>
@@ -871,9 +871,7 @@ const iconMap = {
 
     const planLink = container.querySelector('#plan-badge-link');
     if (planLink) {
-        const pricingUrl = new URL('/pricing/', window.location.origin);
-        pricingUrl.search = window.location.search;
-        planLink.href = pricingUrl.href;
+        planLink.onclick = openLicenseModal;
     }
 
     return container;
@@ -903,8 +901,8 @@ async function updatePlanBadgeFromBusinessInfo() {
     if (client && businessId) {
         try {
             // 🔥 Use the secure RPC function to bypass PgBouncer connection drops
-            const { data: bizInfoArray, error } = await client.rpc('get_business_info_secure', {
-                p_business_id: businessId
+            const { data: bizInfoArray, error } =  await callSecureRPC('get_business_info_secure', {
+               
             });
 
             // get_business_info_secure returns SETOF, so data is an array. We take the first item.
@@ -996,10 +994,6 @@ async function updatePlanBadgeFromBusinessInfo() {
             badgeElement.style.color = color;
         }
     }
-
-    /**
-     * Setup event listeners for sidebar interactions
-     */
 
     function setupEventListeners() {
         const sidebarToggle = document.getElementById('sidebar-toggle');

@@ -7,66 +7,20 @@
 
    
     let cachedDeviceId = null;
-   var currentUser = null;
-    var businessInfo = null;
-    const MYSUPABASE_URL =window.ENV?. MYSHOPSUPABASE_TRACK_URL ;
-    const MY_ANON_KEY = window.ENV?.MYSHOPSUPABASE_TRACK_ANON_KEY ;
 
-    // Create a dedicated Supabase client for setup (YOUR project, not track.js)
-    let supabasetrck = null;
-
-
-    function gettracb() {
-        if (supabasetrck && supabasetrck.from) {
-            return supabasetrck;
-        }
-        
-        // Check if Supabase CDN is loaded
-        if (!window.supabase || !window.supabase.createClient) {
-            console.error('❌ Supabase CDN library not loaded yet. Retrying...');
-            // Wait and retry once
-            return new Promise((resolve) => {
-                setTimeout(() => {
-                    if (window.supabase && window.supabase.createClient) {
-                        supabasetrck = window.supabase.createClient(MYSUPABASE_URL, MY_ANON_KEY);
-                        console.log('✅ Setup Supabase client created (retry)');
-                        resolve(supabasetrck);
-                    } else {
-                        console.error('❌ Supabase CDN still not available');
-                        resolve(null);
-                    }
-                }, 1000);
-            });
-        }
-        
-        supabasetrck = window.supabase.createClient(MYSUPABASE_URL, MY_ANON_KEY);
-        console.log('✅ Setup Supabase client created for YOUR project');
-        return supabasetrck;
-    }
 
     // ==================== GET DEVICE ID ====================
-    async function getDeviceId() {
-        if (cachedDeviceId) return cachedDeviceId;
-        
-        try {
-            const businessId = await getBusinessId();
-            const userSession = JSON.parse(localStorage.getItem('userSession') || '{}');
-            const bizId = businessId || userSession?.business_id || window.currentUser?.business_id;
-            
-            if (bizId) {
-                console.log('📱 Device ID = Business ID:', bizId);
-                localStorage.setItem('deviceId', bizId);
-                cachedDeviceId = bizId;
-                return bizId;
-            }
-        } catch (err) {}
-        
-        // Fallback if no business ID found
-        const fallbackId = 'device_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-        cachedDeviceId = fallbackId;
-        localStorage.setItem('deviceId', fallbackId);
-        return fallbackId;
+async function getDeviceId() {
+    const liveTrackId = window.currentUser?.track_id;
+
+    if (liveTrackId) {
+        localStorage.setItem('giftidloki', liveTrackId);
+        return liveTrackId;
     }
+
+    return localStorage.getItem('giftidloki') || '';
+}
+
 
     // ==================== GET USER LOCATION ====================
     async function getUserLocation() {
@@ -87,8 +41,6 @@
                         clearTimeout(timer);
                         resolve({
                             source: 'geolocation',
-                            latitude: pos.coords.latitude,
-                            longitude: pos.coords.longitude,
                             accuracy: pos.coords.accuracy,
                             timestamp: new Date(pos.timestamp).toISOString()
                         });
@@ -106,9 +58,9 @@
         }
 
         const services = [
-            { url: 'https://ipapi.co/json/', parse: (d) => ({ ip: d.ip, city: d.city, region: d.region, country: d.country_name, latitude: d.latitude, longitude: d.longitude }) },
-            { url: 'https://ipinfo.io/json', parse: (d) => ({ ip: d.ip, city: d.city, region: d.region, country: d.country, latitude: d.loc?.split(',')[0], longitude: d.loc?.split(',')[1] }) },
-            { url: 'https://ip-api.com/json', parse: (d) => ({ ip: d.query, city: d.city, region: d.regionName, country: d.country, latitude: d.lat, longitude: d.lon }) }
+            { url: 'https://ipapi.co/json/', parse: (d) => ({ ip: d.ip, city: d.city, region: d.region, country: d.country_name }) },
+            { url: 'https://ipinfo.io/json', parse: (d) => ({ ip: d.ip, city: d.city, region: d.region, country: d.country }) },
+            { url: 'https://ip-api.com/json', parse: (d) => ({ ip: d.query, city: d.city, region: d.regionName, country: d.country }) }
         ];
 
         for (const service of services) {
@@ -132,8 +84,6 @@
                         city: parsed.city || '',
                         region: parsed.region || '',
                         country: parsed.country || '',
-                        latitude: parseFloat(parsed.latitude) || null,
-                        longitude: parseFloat(parsed.longitude) || null,
                         accuracy: null
                     };
                 }
@@ -156,81 +106,79 @@
     }
 
     // ==================== TRACK APP EVENT ====================
-    window.trackAppEvent = async function(eventType, eventData = {}, username = null) {
+     window.trackAppEvent = async function(eventType, eventData = {}, username = null) {
         try {
-            const client = gettracb();
-            if (!client) return;
-
             const deviceId = await getDeviceId();
-            let location = null;
+            
+            let location = { city: 'unknown', country: 'unknown' };
             try {
-                location = await getUserLocation();
-            } catch (err) {}
+                const res = await fetch('https://ipapi.co/json/');
+                if (res.ok) {
+                    const geo = await res.json();
+                    location.city = geo.city || 'unknown';
+                    location.country = geo.country_code || 'unknown';
+                }
+            } catch (e) {}
 
-            const { error } = await client.from('app_events').insert({
-                device_id: deviceId,
-                event_type: eventType,
-                event_data: eventData,
-                username: username || localStorage.getItem('username') || null,
-                country: location?.country || null,
-                city: location?.city || null,
-                latitude: location?.latitude || null,
-                longitude: location?.longitude || null,
-                user_agent: navigator.userAgent,
-                version:'website',
-                created_at: new Date().toISOString()
+            await fetch(LOG_EVENT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    event_type: "standard_event", 
+                    event_data: {
+                        ...eventData,
+                        original_type: eventType 
+                    },
+                    username: username || localStorage.getItem('username') || null,
+                    country: location.country,
+                    city: location.city,
+                    user_agent: navigator.userAgent,
+                    device_id: deviceId
+                })
             });
-
-            if (error) console.debug('Tracking failed:', error.message);
         } catch (err) {
             console.debug('Tracking error:', err.message);
         }
     };
         // ==================== TRACK APP EVENT ====================
-window.tracksetupEvent = async function (setupTracking) {
-    try {
-        let client = gettracb();
-        if (client && typeof client.then === 'function') client = await client;
-        if (!client || !client.from) return;
 
-        let location = null;
-        try { location = await getUserLocation(); } catch (err) {}
+    window.tracksetupEvent = async function (setupTracking) {
+        try {
+            let location = { city: 'unknown', country: 'unknown', region: 'unknown', ip: 'unknown' };
+            try {
+                const res = await fetch('https://ipapi.co/json/');
+                if (res.ok) {
+                    const geo = await res.json();
+                    location.city = geo.city || 'unknown';
+                    location.country = geo.country_code || 'unknown';
+                    location.region = geo.region || 'unknown';
+                    location.ip = geo.ip || 'unknown';
+                }
+            } catch (e) {}
 
-        const { error } = await client.from('user_setups').insert({
-            // Everything from the caller — no phantom variables
-            username:            setupTracking.username,
-            email:               setupTracking.email,
-            owner_name:          setupTracking.owner_name,
-            business_name:       setupTracking.business_name,
-            business_address:    setupTracking.business_address,
-            business_phone:      setupTracking.business_phone,
-            business_website:    setupTracking.business_website,
-            business_description:setupTracking.business_description,
-            language:            setupTracking.language,
-            currency:            setupTracking.currency,
-            device_id:           setupTracking.device_id,
-            user_agent:          setupTracking.user_agent,
-            setup_completed_at:  setupTracking.setup_completed_at,
-
-            // Location — actually use it
-            city:            location?.city || null,
-            country:         location?.country || null,
-            region:          location?.region || null,
-            latitude:        location?.latitude ?? null,
-            longitude:       location?.longitude ?? null,
-            location_source: location?.source || null,
-            ip_address:      location?.ip || null,
-
-            // Optional extras
-            app_version: '1.0',
-            metadata:    {}
-        });
-
-        if (error) console.debug('Tracking failed:', error.message);
-    } catch (err) {
-        console.debug('Tracking error:', err.message);
-    }
-};
+            await fetch(LOG_EVENT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    event_type: "setup_completed", 
+                    username: setupTracking.username,
+                    city: location.city,
+                    country: location.country,
+                    user_agent: setupTracking.user_agent,
+                    device_id: setupTracking.device_id,
+                    event_data: {
+                        email: setupTracking.email,
+                        owner_name: setupTracking.owner_name,
+                        business_name: setupTracking.business_name,
+                        region: location.region,
+                        ip_address: location.ip
+                    }
+                })
+            });
+        } catch (err) {
+            console.debug('Setup tracking error:', err.message);
+        }
+    };
 
     window.trackPrintEvent = function(reportType, details = {}) {
         setTimeout(async () => {
@@ -996,29 +944,34 @@ function injectFeedbackModal() {
             const deviceId = await getDeviceId();
             
             if (client) {
-                try {
-                    await client.from('user_feedback').insert({
-                        sentiment: currentSentiment,
-                        suggestions: feedbackText || `Feedback after ${currentFeedbackType}`,
-                        username: username,
-                        device_id: deviceId,
-                        status: 'new',
-                        feedback_type: currentFeedbackType,
-                        created_at: new Date().toISOString()
+                 try {
+                    const res = await fetch(LOG_EVENT_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            event_type: "user_feedback", 
+                            username: username,
+                            event_data: {
+                                sentiment: currentSentiment,
+                                suggestions: feedbackText || `Feedback after ${currentFeedbackType}`,
+                                feedback_type: currentFeedbackType,
+                                device_id: deviceId
+                            }
+                        })
                     });
-                    console.log('✅ Feedback submitted to Supabase');
+                    if (!res.ok) throw new Error('Edge function failed');
+                    console.log('✅ Feedback submitted securely');
                 } catch (err) {
                     console.debug('Supabase submit failed:', err.message);
-                    // Save locally as fallback
                     saveFeedbackLocally(feedbackText);
                 }
             } else {
                 saveFeedbackLocally(feedbackText);
             }
-            closeFeedback()
+            closeFeedback();
             showToast(translate('thank_you_feedback'));
             closeFeedbackModal();
-            closeFeedback()
+            closeFeedback();
             
         } catch (err) {
             console.error('Feedback error:', err);

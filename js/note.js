@@ -145,8 +145,8 @@ document.addEventListener('DOMContentLoaded', function() {
         notesEditor.focus();
         pendingChanges = true;
     }));
-    toolbar.appendChild(createToolbarBtn('&#128206;', 'Insert Link', () => {
-        const url = prompt('Enter URL:');
+    toolbar.appendChild(createToolbarBtn('&#128206;', 'Insert Link', async () => {
+        const url = await promptAsync('Enter URL:');
         if (url) {
             document.execCommand('createLink', false, url);
             notesEditor.focus();
@@ -155,12 +155,12 @@ document.addEventListener('DOMContentLoaded', function() {
     }));
 
     // Insert Image (with page limit check)
-    toolbar.appendChild(createToolbarBtn('&#128247;', 'Insert Image', () => {
+    toolbar.appendChild(createToolbarBtn('&#128247;', 'Insert Image', async () => {
         if (isOverWordLimitWithoutManualBreak()) {
             showMessageModal('You have reached the maximum length for one page (' + WORD_LIMIT + ' words). Please insert a manual page break (↵ Page Break) to continue.');
             return;
         }
-        showImageInsertDialog();
+        await showImageInsertDialog();
     }));
 
     toolbar.appendChild(createToolbarBtn('&#128441;', 'Insert Table', () => {
@@ -550,8 +550,8 @@ const resizePercentVal = resizeSliderWrapper.querySelector('#resizePercentVal');
         else if (dir === 'right') img.style.margin = '0 0 0 auto';
     };
 
-    window.deleteImg = (id) => {
-        if (confirm("Delete this image?")) document.getElementById(id).remove();
+    window.deleteImg = async (id) => {
+        if (await confirmAsync("Delete this image?")) document.getElementById(id).remove();
     };
 
     // -------------------- Word Limit Utilities --------------------
@@ -600,9 +600,9 @@ const resizePercentVal = resizeSliderWrapper.querySelector('#resizePercentVal');
         }, 50);
     }
 
-    function showNoteEditor(note) {
+    async function showNoteEditor(note) {
         if (pendingChanges && currentNoteId) {
-            if (!confirm('You have unsaved changes. Do you want to discard them?')) {
+            if (!await confirmAsync('You have unsaved changes. Do you want to discard them?')) {
                 return;
             }
         }
@@ -677,7 +677,7 @@ async function loadNotes() {
         }
         
         // 🔥 SECURE FETCH: Get notes in ONE RLS-proof call
-        const { data, error } = await client.rpc('get_notes_secure', {
+        const { data, error } =  await callSecureRPC('get_notes_secure', {
             p_user_id: userId
         });
 
@@ -729,10 +729,10 @@ saveNoteBtn.onclick = async function() {
         if (!client) throw new Error('Database not available');
 
         // 🔥 SECURE UPSERT: Create or update note in ONE RLS-proof call
-        const { error } = await client.rpc('upsert_note_secure', {
+        const { error } =  await callSecureRPC('upsert_note_secure', {
             p_record: note,
             p_user_id: userId,
-            p_business_id: businessId
+           
         });
 
         if (error) throw error;
@@ -764,7 +764,7 @@ saveNoteBtn.onclick = async function() {
 // Update deleteNoteBtn handler
 deleteNoteBtn.onclick = async function() {
     if (!currentNoteId) return;
-    if (!confirm('Delete this note permanently?')) return;
+    if (!await confirmAsync('Delete this note permanently?')) return;
     
     try {
         const client = getSB();
@@ -773,7 +773,7 @@ deleteNoteBtn.onclick = async function() {
         const userId = await getcurrentUserId();
 
         // 🔥 SECURE DELETE: Delete note in ONE RLS-proof call
-        const { error } = await client.rpc('delete_note_secure', {
+        const { error } =  await callSecureRPC('delete_note_secure', {
             p_id: currentNoteId,
             p_user_id: userId
         });
@@ -794,9 +794,9 @@ deleteNoteBtn.onclick = async function() {
     }
 };
 
-    returnToListBtn.onclick = function() {
+    returnToListBtn.onclick = async function() {
         if (pendingChanges && currentNoteId) {
-            if (!confirm('You have unsaved changes. Do you want to discard them?')) {
+            if (!await confirmAsync('You have unsaved changes. Do you want to discard them?')) {
                 return;
             }
         }
@@ -921,9 +921,9 @@ deleteNoteBtn.onclick = async function() {
     }
 
     // Expose close function globally (used by modal close button)
-    window.closeNotesModal = function() {
+    window.closeNotesModal = async function() {
         if (pendingChanges && currentNoteId) {
-            if (!confirm('You have unsaved changes. Do you want to discard them?')) {
+            if (!await confirmAsync('You have unsaved changes. Do you want to discard them?')) {
                 return;
             }
         }

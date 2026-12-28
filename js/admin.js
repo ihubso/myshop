@@ -4,6 +4,28 @@ function canAccessAdminPanel() {
     if (currentUser.isOwner || currentUser.is_owner) return true;
     return false;
 }
+// ═══════════════════════════════════════════════════════════════════
+// SAFE HTML BUILDER — escapes user data automatically to prevent XSS
+// ═══════════════════════════════════════════════════════════════════
+function escapeHTML(str) {
+    if (str === null || str === undefined) return '';
+    return String(str).replace(/[&<>"']/g, function(m) {
+        return {
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        }[m];
+    });
+}
+
+// Only escape specific values, leave the rest of the template alone
+function safeHTML(strings, ...values) {
+    return strings.reduce((result, str, i) => {
+        return result + str + (i < values.length ? escapeHTML(values[i]) : '');
+    }, '');
+}
     const adminPanelContent = document.getElementById('adminPanelContent');
     const adminPanelBtn = document.getElementById('adminPanelBtn');
     const closeAdminPanelBtn = document.getElementById('closeAdminPanelBtn');
@@ -318,50 +340,74 @@ function canAccessAdminPanel() {
   
     const securityPolicyContainer = document.getElementById('securityPolicyContainer');
 
-    // Navigation & Section Logic
     function switchAdminTab(tab) {
-        // Check if all required elements exist
-        if (!showAdminListBtn || !showAddAdminBtn || !showSalesAssociatesListtBtn || !showCreateSalesAssociateBtn ||
-            !adminListContainer || !addAdminFormContainer || !securityPolicyContainer || !salesListContainer || !salesAssociateFormContainer) return;
+        const elements = {
+            list: { btn: showAdminListBtn, container: adminListContainer },
+            add: { btn: showAddAdminBtn, container: addAdminFormContainer },
+            saleslist: { btn: showSalesAssociatesListtBtn, container: salesListContainer },
+            createsales: { btn: showCreateSalesAssociateBtn, container: salesAssociateFormContainer }
+        };
 
         // Reset ALL button styles
-        [showAdminListBtn, showAddAdminBtn,  showSalesAssociatesListtBtn, showCreateSalesAssociateBtn].forEach(btn => {
-            btn.classList.remove('bg-blue-600', 'text-white', 'shadow-lg');
-            btn.classList.add('text-gray-600', 'dark:text-gray-300');
+        Object.values(elements).forEach(({ btn }) => {
+            if (btn) {
+                btn.classList.remove('bg-blue-600', 'text-white', 'shadow-lg');
+                btn.classList.add('text-gray-600', 'dark:text-gray-300');
+            }
         });
 
         // Hide ALL sections first
-        adminListContainer.classList.add('hidden');
-        addAdminFormContainer.classList.add('hidden');
-        securityPolicyContainer.classList.add('hidden');
-        salesListContainer.classList.add('hidden');
-        salesAssociateFormContainer.classList.add('hidden');
+        Object.values(elements).forEach(({ container }) => {
+            if (container) container.classList.add('hidden');
+        });
+        
+        // Hide the "no message" element if it exists
+        if (nomessage) nomessage.classList.add('hidden');
 
-        // Logic for switching
+        // Handle the active tab
+        const active = elements[tab];
+        if (!active) return;
+
+        if (active.container) active.container.classList.remove('hidden');
+        if (active.btn) {
+            active.btn.classList.add('bg-blue-600', 'text-white', 'shadow-lg');
+            active.btn.classList.remove('text-gray-600', 'dark:text-gray-300');
+        }
+
+        // Specific logic for each tab
         if (tab === 'list') {
-            adminListContainer.classList.remove('hidden');
-            showAdminListBtn.classList.add('bg-blue-600', 'text-white', 'shadow-lg');
-             AdminProgressBar.start();
+            AdminProgressBar.start();
             renderAdminInfo();
-        } else if (tab === 'add') {
-            addAdminFormContainer.classList.remove('hidden');
-            showAddAdminBtn.classList.add('bg-blue-600', 'text-white', 'shadow-lg');
-              if (nomessage) nomessage.classList.add('hidden');
         } else if (tab === 'saleslist') {
-            salesListContainer.classList.remove('hidden');
-            showSalesAssociatesListtBtn.classList.add('bg-blue-600', 'text-white', 'shadow-lg');
-             AdminProgressBar.start();
+            AdminProgressBar.start();
             rendersalesAssociates();
         } else if (tab === 'createsales') {
-            salesAssociateFormContainer.classList.remove('hidden');
-            showCreateSalesAssociateBtn.classList.add('bg-blue-600', 'text-white', 'shadow-lg');
-            // Clear form when opening
             clearSalesAssociateForm();
-            if (nomessage) nomessage.classList.add('hidden');
-
+        }
+        
+        // Ensure the progress bar finishes if we don't trigger a fetch
+        if (tab === 'add' || tab === 'createsales') {
+            AdminProgressBar.complete();
         }
     }
 
+    // Helper function to clear sales associate form
+    function clearSalesAssociateForm() {
+        const fields = [
+            'newSalesAssociateFirstName', 'newSalesAssociateSurname', 
+            'newSalesAssociateUsername', 'newSalesAssociatePassword', 
+            'newSalesAssociateEmail', 'newSalesAssociatePhone', 
+            'newSalesAssociateAddress'
+        ];
+        
+        fields.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+
+        if (newSalesAssociatePhotoInput) newSalesAssociatePhotoInput.value = '';
+        if (newSalesAssociatePhotoPreview) newSalesAssociatePhotoPreview.src = '/image/user mangement.png';
+    }
     // Helper function to clear sales associate form
     function clearSalesAssociateForm() {
         if (document.getElementById('newSalesAssociateFirstName')) {
@@ -465,13 +511,21 @@ function canViewAdminInfo(targetUsername) {
     return false;
 }
 
-    if (addAdminBtn) {
-        addAdminBtn.onclick = function () {
-            if (makeAdminSection) makeAdminSection.classList.remove('hidden');
-               openModal('makeadminsection');
-            switchAdminTab('list');
-        };
-    }
+ if (addAdminBtn) {
+    addAdminBtn.onclick = function (e) {
+        e.preventDefault();
+
+        // Check subscription when the button is clicked
+        if (!checkFeatureAccess('professional')) return;
+
+        if (makeAdminSection) {
+            makeAdminSection.classList.remove('hidden');
+        }
+
+        openModal('makeadminsection');
+        switchAdminTab('list');
+    };
+}
 
     // Admin Profile Modal Toggling (Display vs Edit)
 if (goToEditBtn) {
@@ -522,7 +576,78 @@ if (goToEditBtn) {
 
 
 
-    // Render Sales Associates
+// Render Admin Info
+async function renderAdminInfo() {
+    if (!adminListContainer) return;
+    try {
+        const client = getSB();
+        const currentBusinessId = await getBusinessId() || null;
+        let admins = [];
+
+        if (client && currentBusinessId) {
+            const { data, error } =  await callSecureRPC('get_users_by_role_secure', {
+                
+                p_role: 'all_admins'
+            });
+            if (!error && data) admins = data;
+        }
+        
+        // Fallback to local users array if needed
+        if (admins.length === 0 && typeof users !== 'undefined' && Array.isArray(users)) {
+            admins = users.filter(u => u.role === 'administrator' && (!currentBusinessId || u.business_id === currentBusinessId));
+        }
+        
+        if (admins.length === 0) {
+            adminListContainer.innerHTML = `<div class="text-center text-gray-500 py-8">${translations[currentLanguage]?.no_admins_found || 'No administrators found for this business.'}</div>`;
+            return;
+        }
+
+        const isSystemOwner = currentUser && (currentUser.isOwner || currentUser.is_owner);
+        
+        adminListContainer.innerHTML = admins.map(admin => {
+            let photoUrl = admin.photo_url || admin.photo || '/image/THE ADMIN.png';
+            if (photoUrl && photoUrl.startsWith('data:image')) photoUrl = '/image/THE ADMIN.png';
+            
+            const canDelete = isSystemOwner && admin.username !== 'admin';
+            const canView = typeof canViewAdminInfo === 'function' ? canViewAdminInfo(admin.username) : true;
+            const displayName = admin.full_name || (admin.first_name && admin.surname ? `${admin.first_name} ${admin.surname}` : admin.username);
+            
+            // 🔥 ESCAPE ONLY THE USER DATA
+            const safeName = escapeHTML(displayName);
+            const safeUsername = escapeHTML(admin.username);
+            const safeEmail = escapeHTML(admin.email);
+            const safePhoto = escapeHTML(photoUrl);
+            
+            // ✅ USE A NORMAL TEMPLATE LITERAL (No safeHTML wrapper)
+            return `
+            <div onclick="${canView ? `showAdminProfileModal('${safeUsername}')` : ''}" 
+                class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-gray-100 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow flex items-center space-x-4 relative group ${!canView ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'}">
+                <div class="relative">
+                    <img src="${safePhoto}" class="w-14 h-14 rounded-full object-cover border-2 border-blue-100 dark:border-slate-600" onerror="this.src='/image/THE ADMIN.png'" alt="${safeName}">
+                    <span class="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white dark:border-slate-800 rounded-full"></span>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center flex-wrap">
+                        <h4 class="font-bold text-gray-800 dark:text-white truncate">${safeName}</h4>
+                        ${(admin.username === 'admin' || admin.isOwner || admin.is_owner) ? `<svg class="ml-1.5 w-4 h-4 text-blue-500 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path d="M6.267 3.455a3.066 3.066 0 001.745-.723 3.066 3.066 0 013.976 0 3.066 3.066 0 001.745.723 3.066 3.066 0 012.812 2.812c.051.64.304 1.24.723 1.745a3.066 3.066 0 010 3.976 3.066 3.066 0 00-.723 1.745 3.066 3.066 0 01-2.812 2.812 3.066 3.066 0 00-1.745.723 3.066 3.066 0 01-3.976 0 3.066 3.066 0 00-1.745-.723 3.066 3.066 0 01-2.812-2.812 3.066 3.066 0 00-.723-1.745 3.066 3.066 0 010-3.976 3.066 3.066 0 00.723-1.745 3.066 3.066 0 012.812-2.812zm7.44 5.252a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" /></svg>` : ''}
+                    </div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400">@${safeUsername}</p>
+                    ${admin.email ? `<p class="text-xs text-gray-400 truncate">${safeEmail}</p>` : ''}
+                    <p class="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-tighter">${(admin.username === 'admin' || admin.isOwner || admin.is_owner) ? (translations[currentLanguage]?.system_owner || 'System Owner') : (translations[currentLanguage]?.staff_administrator || 'Staff Administrator')}</p>
+                </div>
+                ${canDelete ? `<button onclick="event.stopPropagation(); deleteAdmin('${safeUsername}')" class="ml-4 bg-red-500 hover:bg-red-700 text-white rounded-full w-8 h-8 flex items-center justify-center flex-shrink-0" title="${translations[currentLanguage]?.delete_admin_title || 'Delete Admin'}">&times;</button>` : ''}
+            </div>
+        `;
+        }).join('');
+        
+        if (typeof translateUI === 'function') translateUI();
+        if (typeof AdminProgressBar !== 'undefined' && AdminProgressBar.complete) AdminProgressBar.complete();
+    } catch (error) {
+        console.error('Error rendering admin info:', error);
+        if (typeof AdminProgressBar !== 'undefined' && AdminProgressBar.error) AdminProgressBar.error();
+    }
+}
+// Render Sales Associates
 async function rendersalesAssociates() {
     if (!salesListContainer) return;
     try {
@@ -531,8 +656,8 @@ async function rendersalesAssociates() {
         let salesUsers = [];
 
         if (client && currentBusinessId) {
-            const { data, error } = await client.rpc('get_users_by_role_secure', {
-                p_business_id: currentBusinessId,
+            const { data, error } =  await callSecureRPC('get_users_by_role_secure', {
+                
                 p_role: 'sales_managers'
             });
             if (!error && data) salesUsers = data;
@@ -554,31 +679,36 @@ async function rendersalesAssociates() {
 
         if (nomessage) nomessage.classList.add('hidden');
         const isSystemOwner = currentUser && (currentUser.isOwner || currentUser.is_owner);
-
         salesListContainer.innerHTML = salesUsers.map(user => {
             let photoUrl = user.photo_url || user.photo || '/image/user mangement.png';
             if (photoUrl.startsWith('data:image')) photoUrl = '/image/user mangement.png';
             const displayName = user.full_name || (user.firstName && user.surname ? `${user.firstName} ${user.surname}` : user.username);
-            const canDelete = isSystemOwner || currentUser?.role === 'administrator';
+            const isSystemOwner = currentUser && (currentUser.isOwner || currentUser.is_owner);
+            const isTargetSystemOwner = user.isOwner || user.is_owner || user.username === 'admin';
+            const canDelete = (isSystemOwner || currentUser?.role === 'administrator') && !isTargetSystemOwner;
+            const safeName = escapeHTML(displayName);
+            const safeUsername = escapeHTML(user.username);
+            const safePhoto = escapeHTML(photoUrl);
             
             return `
-                <div onclick="showSalesProfileModal('${user.username}')" class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-gray-100 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow flex items-center space-x-4 relative group">
+                <div onclick="showSalesProfileModal('${safeUsername}')" class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-gray-100 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow flex items-center space-x-4 relative group cursor-pointer">
                     <div class="relative">
-                        <img src="${photoUrl}" class="w-14 h-14 rounded-full object-cover border-2 border-green-100 dark:border-slate-600" onerror="this.src='/image/user mangement.png'">
+                        <img src="${safePhoto}" class="w-14 h-14 rounded-full object-cover border-2 border-green-100 dark:border-slate-600" onerror="this.src='/image/user mangement.png'">
                         <span class="absolute bottom-0 right-0 w-3 h-3 ${user.role === 'manager' ? 'bg-purple-500' : 'bg-green-500'} border-2 border-white dark:border-slate-800 rounded-full"></span>
                     </div>
                     <div class="flex-1">
                         <div class="flex items-center">
-                            <h4 class="font-bold text-gray-800 dark:text-white">${displayName}</h4>
+                            <h4 class="font-bold text-gray-800 dark:text-white">${safeName}</h4>
                             ${user.role === 'manager' ? `<svg class="ml-1.5 w-4 h-4 text-blue-500" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" /></svg>` : ''}
                         </div>
                         <p class="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-tighter">${user.role === 'manager' ? (translations[currentLanguage]?.manager || 'Manager') : (translations[currentLanguage]?.sales_associate || 'Sales Associate')}</p>
-                        <p class="text-xs text-gray-400 mt-1">@${user.username}</p>
+                        <p class="text-xs text-gray-400 mt-1">@${safeUsername}</p>
                     </div>
                     ${currentUser?.role === 'administrator' ? `
                         <div class="flex gap-2">
-                            ${user.role === 'sales' ? `<button onclick="event.stopPropagation(); makeUserManager('${user.username}')" class="bg-green-500 hover:bg-green-600 text-white rounded-lg px-3 py-1 text-xs font-medium transition-colors" title="Promote to Manager">Promote</button>` : `<button onclick="event.stopPropagation(); demoteUserToSales('${user.username}')" class="bg-purple-500 hover:bg-purple-600 text-white rounded-lg px-3 py-1 text-xs font-medium transition-colors" title="Demote to Sales">Demote</button>`}
-                            <button onclick="event.stopPropagation(); removeModalAssociate('${user.username}')" class="bg-red-500 hover:bg-red-700 text-white rounded-full w-8 h-8 flex items-center justify-center" title="Remove User">&times;</button>
+                            ${user.role === 'sales' ? `<button onclick="event.stopPropagation(); makeUserManager('${safeUsername}')" class="bg-green-500 hover:bg-green-600 text-white rounded-lg px-3 py-1 text-xs font-medium transition-colors" title="Promote to Manager">Promote</button>` : `<button onclick="event.stopPropagation(); demoteUserToSales('${safeUsername}')" class="bg-purple-500 hover:bg-purple-600 text-white rounded-lg px-3 py-1 text-xs font-medium transition-colors" title="Demote to Sales">Demote</button>`}
+                            
+                            ${canDelete ? `<button onclick="event.stopPropagation(); removeModalAssociate('${safeUsername}')" class="bg-red-500 hover:bg-red-700 text-white rounded-full w-8 h-8 flex items-center justify-center" title="Remove User">&times;</button>` : ''}
                         </div>
                     ` : ''}
                 </div>
@@ -608,9 +738,9 @@ async function rendersalesAssociates() {
 
 
 if (saveNewSalesAssociateBtn) {
-    saveNewSalesAssociateBtn.addEventListener('click', async function (e) {
+    saveNewSalesAssociateBtn.addEventListener('click', async function () {
+
         if (!checkFeatureAccess('professional')) return;
-        e.preventDefault();
 
         if (!currentUser || currentUser.role !== 'administrator') {
             showMessageModal(
@@ -762,9 +892,9 @@ window.showAdminProfileModal = async function (username) {
         }
 
         // 🔥 Fetch admin profile securely in ONE RLS-proof, case-insensitive RPC call
-        const { data: admin, error } = await client.rpc('get_admin_profile_secure', {
+        const { data: admin, error } =  await callSecureRPC('get_admin_profile_secure', {
             p_username: username,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error || !admin) {
@@ -791,9 +921,6 @@ window.showAdminProfileModal = async function (username) {
 
         document.getElementById('adminProfilePhotoPreview').src = displayPhoto;
         document.getElementById('editAdminUsername').value = admin.username || '';
-        document.getElementById('editAdminPassword').value = ''; // 🛑 NEVER show the hash!
-        document.getElementById('editAdminPassword').placeholder = 'Leave blank to keep current password';
-        document.getElementById('editAdminPassword').type = 'password';
         document.getElementById('editAdminPhone').value = admin.phone || '';
         document.getElementById('editAdminEmail').value = admin.email || '';
         document.getElementById('editAdminEmail').dataset.originalEmail = admin.email || '';
@@ -825,14 +952,13 @@ if (saveAdminProfileBtn) {
     saveAdminProfileBtn.onclick = async function () {
         const originalUsername = this.dataset.originalUsername;
         
-        if (typeof canModifyAdmin === 'function' && !canModifyAdmin(originalUsername)) {
-
-        if (!requireVerifiedProfileEmail(profileEmailVerifications.admin, document.getElementById('editAdminEmail').dataset.originalEmail)) {
-            return;
-        }
-            showMessageModal(translations[currentLanguage]?.no_permission_edit_admin || 'You do not have permission to modify this administrator profile.');
-            return;
-        }
+     if (typeof canModifyAdmin === 'function' && !canModifyAdmin(originalUsername)) {
+    showMessageModal(translations[currentLanguage]?.no_permission_edit_admin || 'You do not have permission to modify this administrator profile.');
+    return;
+}
+const adminOriginalEmail = document.getElementById('editAdminEmail').dataset.originalEmail;
+const adminProfileToken = getVerifiedProfileEmailToken(profileEmailVerifications.admin, adminOriginalEmail);
+if (adminProfileToken === null) return;  
         
         const saveBtn = this;
         saveBtn.disabled = true;
@@ -882,21 +1008,10 @@ if (saveAdminProfileBtn) {
                 }
             }
 
-            // 🔒 HANDLE PASSWORD HASHING SAFELY
-            const rawAdminPass = document.getElementById('editAdminPassword').value;
-            let hashedPassword = undefined;
+     
             
-            // Only hash if they actually typed something new
-            if (rawAdminPass && rawAdminPass.trim() !== '') {
-                const bcryptLib = window.bcrypt || window.dcodeIO?.bcrypt;
-                if (bcryptLib) {
-                    hashedPassword = bcryptLib.hashSync(rawAdminPass, bcryptLib.genSaltSync(10));
-                    console.log('🔒 Admin password hashed before saving.');
-                } else {
-                    hashedPassword = rawAdminPass; // Fallback if bcrypt missing
-                }
-            }
-
+   
+        
             // Build the update object
             const updatedUser = {
                 username: document.getElementById('editAdminUsername').value.trim(),
@@ -906,11 +1021,11 @@ if (saveAdminProfileBtn) {
                 photo_url: finalPhotoUrl || null,
                 role: 'administrator'
             };
+if (adminProfileToken) {
+    updatedUser.verification_token = adminProfileToken;
+    updatedUser.email_verified = true;
+}
 
-            // ONLY add password to the update object if they typed a new one
-            if (hashedPassword) {
-                updatedUser.password = hashedPassword;
-            }
 
             // Clean up empty/undefined fields so we don't overwrite existing data with blanks
             if (!updatedUser.phone) delete updatedUser.phone;
@@ -921,16 +1036,17 @@ if (saveAdminProfileBtn) {
             updateButtonStatus('💾 Saving to database...');
 
             // 🔥 USE THE SECURE RPC FUNCTION to bypass RLS connection drops
-            const { data: updatedUserData, error } = await client.rpc('update_user_profile_secure', {
+            const { data: updatedUserData, error } =  await callSecureRPC('update_user_profile_secure', {
                 p_username: originalUsername,
                 p_record: updatedUser,
-                p_business_id: currentBusinessId
+                
             });
 
             if (error) throw new Error(error.message);
 
             showMessageModal(translations[currentLanguage]?.admin_info_updated || 'Admin Info Updated Successfully!');
             if (typeof adminProfileModal !== 'undefined') adminProfileModal.classList.add('hidden');
+            await kickAllOtherDevices();
             
             if (typeof renderAdminInfo === 'function') renderAdminInfo();
             if (typeof loadUsers === 'function') await loadUsers();
@@ -1122,70 +1238,7 @@ if (saveNewAdminBtn) {
         translateUI();
     }, 100);
 
-    // Render Admin Info
-async function renderAdminInfo() {
-    if (!adminListContainer) return;
-    try {
-        const client = getSB();
-        const currentBusinessId = await getBusinessId() || null;
-        let admins = [];
 
-        if (client && currentBusinessId) {
-            const { data, error } = await client.rpc('get_users_by_role_secure', {
-                p_business_id: currentBusinessId,
-                p_role: 'all_admins'
-            });
-            if (!error && data) admins = data;
-        }
-        
-        // Fallback to local users array if needed
-        if (admins.length === 0 && typeof users !== 'undefined' && Array.isArray(users)) {
-            admins = users.filter(u => u.role === 'administrator' && (!currentBusinessId || u.business_id === currentBusinessId));
-        }
-        
-        if (admins.length === 0) {
-            adminListContainer.innerHTML = `<div class="text-center text-gray-500 py-8">${translations[currentLanguage]?.no_admins_found || 'No administrators found for this business.'}</div>`;
-            return;
-        }
-
-        const isSystemOwner = currentUser && (currentUser.isOwner || currentUser.is_owner);
-        
-        adminListContainer.innerHTML = admins.map(admin => {
-            let photoUrl = admin.photo_url || admin.photo || '/image/THE ADMIN.png';
-            if (photoUrl && photoUrl.startsWith('data:image')) photoUrl = '/image/THE ADMIN.png';
-            
-            const canDelete = isSystemOwner && admin.username !== 'admin';
-            const canView = typeof canViewAdminInfo === 'function' ? canViewAdminInfo(admin.username) : true;
-            const displayName = admin.full_name || (admin.first_name && admin.surname ? `${admin.first_name} ${admin.surname}` : admin.username);
-            
-            return `
-                <div onclick="${canView ? `showAdminProfileModal('${admin.username}')` : ''}" 
-                    class="bg-white dark:bg-slate-800 p-4 rounded-xl border border-gray-100 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow flex items-center space-x-4 relative group ${!canView ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'}">
-                    <div class="relative">
-                        <img src="${photoUrl}" class="w-14 h-14 rounded-full object-cover border-2 border-blue-100 dark:border-slate-600" onerror="this.src='/image/THE ADMIN.png'" alt="${displayName}">
-                        <span class="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white dark:border-slate-800 rounded-full"></span>
-                    </div>
-                    <div class="flex-1 min-w-0">
-                        <div class="flex items-center flex-wrap">
-                            <h4 class="font-bold text-gray-800 dark:text-white truncate">${displayName}</h4>
-                            ${(admin.username === 'admin' || admin.isOwner || admin.is_owner) ? `<svg class="ml-1.5 w-4 h-4 text-blue-500 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path d="M6.267 3.455a3.066 3.066 0 001.745-.723 3.066 3.066 0 013.976 0 3.066 3.066 0 001.745.723 3.066 3.066 0 012.812 2.812c.051.64.304 1.24.723 1.745a3.066 3.066 0 010 3.976 3.066 3.066 0 00-.723 1.745 3.066 3.066 0 01-2.812 2.812 3.066 3.066 0 00-1.745.723 3.066 3.066 0 01-3.976 0 3.066 3.066 0 00-1.745-.723 3.066 3.066 0 01-2.812-2.812 3.066 3.066 0 00-.723-1.745 3.066 3.066 0 010-3.976 3.066 3.066 0 00.723-1.745 3.066 3.066 0 012.812-2.812zm7.44 5.252a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" /></svg>` : ''}
-                        </div>
-                        <p class="text-xs text-gray-500 dark:text-gray-400">@${admin.username}</p>
-                        ${admin.email ? `<p class="text-xs text-gray-400 truncate">${admin.email}</p>` : ''}
-                        <p class="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-tighter">${(admin.username === 'admin' || admin.isOwner || admin.is_owner) ? (translations[currentLanguage]?.system_owner || 'System Owner') : (translations[currentLanguage]?.staff_administrator || 'Staff Administrator')}</p>
-                    </div>
-                    ${canDelete ? `<button onclick="event.stopPropagation(); deleteAdmin('${admin.username}')" class="ml-4 bg-red-500 hover:bg-red-700 text-white rounded-full w-8 h-8 flex items-center justify-center flex-shrink-0" title="${translations[currentLanguage]?.delete_admin_title || 'Delete Admin'}">&times;</button>` : ''}
-                </div>
-            `;
-        }).join('');
-        
-        if (typeof translateUI === 'function') translateUI();
-        if (typeof AdminProgressBar !== 'undefined' && AdminProgressBar.complete) AdminProgressBar.complete();
-    } catch (error) {
-        console.error('Error rendering admin info:', error);
-        if (typeof AdminProgressBar !== 'undefined' && AdminProgressBar.error) AdminProgressBar.error();
-    }
-}
 // Function to open admin panel
 async function openAdminPanel() {
     console.log('👤 Admin Panel button clicked');
@@ -1271,9 +1324,9 @@ window.showSalesProfileModal = async function(username) {
         }
 
         // 🔥 Fetch user and stats in ONE secure, RLS-proof RPC call
-        const { data: profileData, error } = await client.rpc('get_user_profile_secure', {
+        const { data: profileData, error } =  await callSecureRPC('get_user_profile_secure', {
             p_username: username,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error || !profileData || !profileData.user) {
@@ -1504,12 +1557,12 @@ document.getElementById('saveSalesProfileBtn')?.addEventListener('click', async 
 
         saveBtn.textContent = '💾 Saving to database...';
 
-        const { data: updatedUserData, error } = await client.rpc(
+        const { data: updatedUserData, error } =  await callSecureRPC(
             'update_user_profile_secure',
             {
                 p_username: username,
                 p_record: updatedUser,
-                p_business_id: currentBusinessId,
+                
             },
         );
 
@@ -1568,7 +1621,7 @@ async function demoteUserToSales(username) {
         showMessageModal(translations[currentLanguage]?.onlyAdminsCanDemoteManagers || 'Only administrators can demote managers.');
         return;
     }
-    if (!confirm(translations[currentLanguage]?.confirmDemoteManager ? translations[currentLanguage].confirmDemoteManager.replace('{username}', username) : `Are you sure you want to demote ${username} from Manager to Sales Associate?`)) return;
+    if (!await confirmAsync(translations[currentLanguage]?.confirmDemoteManager ? translations[currentLanguage].confirmDemoteManager.replace('{username}', username) : `Are you sure you want to demote ${username} from Manager to Sales Associate?`)) return;
 
     const client = getSB();
     if (!client) { showMessageModal('Database connection failed.'); return; }
@@ -1577,10 +1630,10 @@ async function demoteUserToSales(username) {
         const currentBusinessId = await getBusinessId() || null;
         const now = new Date().toISOString();
 
-        const { error } = await client.rpc('update_user_role_secure', {
+        const { error } =  await callSecureRPC('update_user_role_secure', {
             p_username: username,
             p_record: { role: 'sales', demoted_at: now },
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw new Error(error.message);
@@ -1617,14 +1670,20 @@ async function demoteUserToSales(username) {
     }
 }
 
-    document.getElementById('modalAddAssociateBtn').addEventListener('click', modalAddAssociateBtn);
+    // Safely attach the modal add associate button if the function exists
+    const modalAddBtn = document.getElementById('modalAddAssociateBtn');
+    if (modalAddBtn && typeof modalAddAssociateBtn === 'function') {
+        modalAddBtn.addEventListener('click', modalAddAssociateBtn);
+    } else if (modalAddBtn) {
+        console.warn('modalAddAssociateBtn function is missing but button exists in DOM.');
+    }
 
 async function makeUserManager(username) {
     if (!currentUser || currentUser.role !== 'administrator') {
         showMessageModal(translations[currentLanguage]?.onlyAdminsCanPromote || 'Only administrators can promote users to manager.');
         return;
     }
-    if (!confirm(translations[currentLanguage]?.confirmPromoteToManager ? translations[currentLanguage].confirmPromoteToManager.replace('{username}', username) : `Are you sure you want to promote ${username} to Manager?`)) return;
+    if (!await confirmAsync(translations[currentLanguage]?.confirmPromoteToManager ? translations[currentLanguage].confirmPromoteToManager.replace('{username}', username) : `Are you sure you want to promote ${username} to Manager?`)) return;
 
     const client = getSB();
     if (!client) { showMessageModal('Database connection failed.'); return; }
@@ -1634,10 +1693,10 @@ const currentUserId = await getcurrentUserId();
         const promoterName = currentUser.full_name || currentUser.username;
         const currentBusinessId = await getBusinessId() || null;
         
-        const { data: updatedUserJson, error } = await client.rpc('update_user_role_secure', {
+        const { data: updatedUserJson, error } =  await callSecureRPC('update_user_role_secure', {
             p_username: username,
             p_record: { role: 'manager', promoted_at: now, promoted_by: promoterName, promotion_date_label: new Date().toLocaleString() },
-            p_business_id: currentBusinessId
+            
         });
         if (error) throw new Error(error.message);
         const updatedUser = updatedUserJson || { username };
@@ -1648,7 +1707,7 @@ const currentUserId = await getcurrentUserId();
         }
 
         // 🔥 SECURE INSERT: Use the secure RPC to insert the notification in ONE RLS-proof call
-        const { error: broadcastError } = await client.rpc('insert_notification_secure', {
+        const { error: broadcastError } =  await callSecureRPC('insert_notification_secure', {
              p_user_id: currentUserId,
             p_record: {
                 type: 'manager_promoted', 
@@ -1657,11 +1716,11 @@ const currentUserId = await getcurrentUserId();
                 promoter_name: promoterName,
                 message: `${updatedUser.full_name || username} has been promoted to Manager! 🎉`,
                 recipient_username: 'all', 
-                business_id: currentBusinessId, 
+                
                 created_at: now, 
                 is_read: false
             },
-            p_business_id: currentBusinessId
+            
         });
 
         if (typeof window.sendBusinessNotification === 'function') {
@@ -1737,48 +1796,99 @@ if (downloadclientBtn) {
 
 
 window.removeModalAssociate = async function(username) {
+    // 1. UI-level role check (fast fail; not the security boundary)
     if (!currentUser || currentUser.role !== 'administrator') {
         showMessageModal(translations[currentLanguage]?.onlyAdminsCanRemoveAssociates || 'Only administrators can remove associates.');
         return;
     }
-    if (!confirm(`Are you sure you want to remove ${username}?`)) return;
 
+    // 2. Don't let the admin delete themselves
+    if (username === currentUser.username) {
+        showMessageModal('You cannot remove your own account.');
+        return;
+    }
+
+    // 3. Plain confirmation
+    if (!await confirmAsync(`Are you sure you want to remove ${username}?`)) return;
+
+    // 4. Re-authenticate: ask for the admin's password (MASKED)
+    const pwd = await promptAsync({
+        title: "Confirm your identity",
+        message: `Enter your password to remove "${username}".`,
+        placeholder: "Enter your admin password",
+        password: true, // 👈 This masks the input with dots
+        okText: "Continue",
+        cancelText: "Cancel",
+        validate: (v) => v.length < 1 ? "Password is required." : null,
+    });
+    if (pwd === null) return; // cancelled
+
+    // 5. Final confirmation: type the target username
+    const typedName = await promptAsync({
+        title: "Final confirmation",
+        message: `To prevent mistakes, type the username to delete:\n\n"${username}"`,
+        placeholder: username,
+        okText: "Delete user",
+        cancelText: "Cancel",
+        validate: (v) => v.trim() !== username ? "Username does not match." : null,
+    });
+    if (typedName === null) return;
+
+    // 6. Call the hardened RPC
     const client = getSB();
     if (!client) { showMessageModal('Database connection failed.'); return; }
 
-    try {
-        const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
+    AdminProgressBar.start();
 
-        const { error } = await client.rpc('delete_user_secure', {
+    try {
+        // 🚨 USING THE SPECIFIC TEST BUSINESS ID AS REQUESTED
+        const currentBusinessId = '744b5af9-400c-44de-b3d4-52b055f8d93d'; 
+        const sessionToken = localStorage.getItem('sessionToken');
+
+        const { error } =  await callSecureRPC('delete_user_secure', {
             p_username: username,
-            p_business_id: currentBusinessId
+            
+            p_admin_username: currentUser.username,
+            p_admin_password: pwd,        // Verified by db-rpc proxy and stripped before DB
+            p_session_token: sessionToken,
         });
+
         if (error) throw new Error(error.message);
 
         if (typeof loadUsers === 'function') await loadUsers();
         if (typeof rendersalesAssociates === 'function') rendersalesAssociates();
+        
         showMessageModal('User deleted successfully!');
+        AdminProgressBar.complete();
     } catch (error) {
         console.error('Error deleting user:', error);
-        showMessageModal((translations[currentLanguage]?.failedToDeleteUser || 'Failed to delete user') + ': ' + error.message);
-    }
-};
+        AdminProgressBar.complete();
+        
+        const errMsg = error.message || '';
+        
+        // Handle specific DB and Edge Function exceptions beautifully
+        const friendlyErrors = {
+            'username_required': 'Target username is missing.',
+            'auth_required': 'Missing authentication details.',
+            'admin_not_found': 'Your admin account could not be found.',
+            'not_administrator': 'You do not have administrator permissions.',
+            'business_mismatch': 'Business ID mismatch. Please refresh.',
+            'invalid_password': 'Incorrect admin password.',
+            'invalid_session': 'Your session is invalid. Please log in again.',
+            'target_not_found': 'This user no longer exists.',
+            'cannot_delete_self': 'You cannot delete your own account.',
+            'cannot_delete_administrator': 'You cannot delete another administrator.',
+            'Admin account not found': 'Your admin account could not be found.',
+            'Password required for this action': 'Password is required to delete users.'
+        };
 
-window.removeAssociate = async function(username) {
-    const client = getSB();
-    if (!client) { showMessageModal('Database connection failed.'); return; }
-    try {
-        const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
-        const { error } = await client.rpc('delete_user_secure', {
-            p_username: username,
-            p_business_id: currentBusinessId
-        });
-        if (error) throw new Error(error.message);
-        if (typeof loadUsers === 'function') await loadUsers();
-        if (typeof renderAssociates === 'function') renderAssociates();
-        showMessageModal('User removed successfully!');
-    } catch (error) {
-        console.error('Error deleting user:', error);
-        showMessageModal((translations[currentLanguage]?.failedToDeleteUser || 'Failed to delete user') + ': ' + error.message);
+        if (friendlyErrors[errMsg]) {
+            showMessageModal(friendlyErrors[errMsg]);
+            if (errMsg === 'invalid_session') {
+                setTimeout(() => window.location.href = '/login/', 2000);
+            }
+        } else {
+            showMessageModal((translations[currentLanguage]?.failedToDeleteUser || 'Failed to delete user') + ': ' + errMsg);
+        }
     }
 };

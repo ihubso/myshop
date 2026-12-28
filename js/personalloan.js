@@ -144,7 +144,7 @@ if (addpersonalloanBtn) {
             return;
         }
 
-        const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
+    
         const currentUserId = await getcurrentUserId();
 
         const personalloan = {
@@ -158,19 +158,19 @@ if (addpersonalloanBtn) {
             status: 'Active',
             repayments: [],
             marked_as_paid: false,
-            business_id: currentBusinessId,
+           
             created_by: currentUser?.username || 'Unknown',
             created_at: new Date().toISOString()
         };
 
-        console.log('🔍 Adding personal loan securely:', { borrower: who, amount, business_id: currentBusinessId });
+       
 
         try {
             // 🔥 SECURE INSERT: Reuse the secure RPC we already created
-            const { error } = await client.rpc('insert_loan_secure', {
+            const { error } =  await callSecureRPC('insert_loan_secure', {
                 p_user_id: currentUserId,
                 p_record: personalloan,
-                p_business_id: currentBusinessId
+                
             });
 
             if (error) throw error;
@@ -208,8 +208,8 @@ async function loadpersonalloans() {
         }
 
         // 🔥 SECURE FETCH: Use the new personal-loans-specific RPC
-        const { data, error } = await client.rpc('get_personal_loans_secure', {
-            p_business_id: currentBusinessId
+        const { data, error } =  await callSecureRPC('get_personal_loans_secure', {
+            
         });
 
         if (error) throw error;
@@ -440,14 +440,14 @@ if (recordPaymentForm) {
 
         try {
             // 🔥 SECURE UPDATE: Reuse the secure RPC we already created
-            const { error } = await client.rpc('update_loan_secure', {
+            const { error } =  await callSecureRPC('update_loan_secure', {
                 p_id: personalloan.id,
                 p_record: {
                     repayments: newPayments,
                     status: isFullyPaid ? 'Paid' : 'Active',
                     paid_date: isFullyPaid ? date : null
                 },
-                p_business_id: currentBusinessId
+                
             });
             
             if (error) throw error;
@@ -498,7 +498,7 @@ window.markpersonalloanAsPaid = async function(personalloanId) {
         return;
     }
 
-    if (!confirm(translate('confirm_mark_as_paid') || 'Mark this loan as fully paid?')) return;
+    if (!await confirmAsync(translate('confirm_mark_as_paid') || 'Mark this loan as fully paid?')) return;
 
     const client = getSB();
     if (!client) {
@@ -511,13 +511,13 @@ window.markpersonalloanAsPaid = async function(personalloanId) {
 
     try {
         // 🔥 SECURE UPDATE: Reuse the secure RPC we already created
-        const { error } = await client.rpc('update_loan_secure', {
+        const { error } =  await callSecureRPC('update_loan_secure', {
             p_id: personalloan.id,
             p_record: {
                 status: 'Paid',
                 paid_date: new Date().toISOString().split('T')[0]
             },
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;
@@ -547,7 +547,7 @@ window.markpersonalloanAsPaid = async function(personalloanId) {
 };
 
 window.deletepersonalloan = async function(personalloanId) {
-    if (!confirm(translate('confirm_delete_loan') || 'Permanently delete this loan?')) return;
+    if (!await confirmAsync(translate('confirm_delete_loan') || 'Permanently delete this loan?')) return;
     if (typeof showLoading === 'function') showLoading();
     
     try {
@@ -561,9 +561,9 @@ window.deletepersonalloan = async function(personalloanId) {
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
         // 🔥 SECURE DELETE: Use the new secure RPC
-        const { error } = await client.rpc('delete_loan_secure', {
+        const { error } =  await callSecureRPC('delete_loan_secure', {
             p_id: personalloanId,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;

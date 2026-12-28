@@ -1,3 +1,146 @@
+
+// ═══════════════════════════════════════════════════════════════════
+async function toggleStorefrontFromModal(item) {
+    const btn = document.getElementById('modalStorefrontBtn');
+    const btnText = document.getElementById('modalStorefrontBtnText');
+    const originalText = btnText.textContent;
+    
+    btn.disabled = true;
+    btnText.textContent = 'Processing...';
+
+    try {
+        const enabled = !(item.show_in_storefront === true);
+        
+        // Validate: can't show out-of-stock
+        if (enabled && (item.quantity || 0) <= 0) {
+            throw new Error('Cannot show out-of-stock product. Add stock first.');
+        }
+
+        const sessionToken = localStorage.getItem('sessionToken');
+        const fingerprint = await getDeviceFingerprint();
+
+        const res = await fetch(`${window.ENV.MYSHOPSUPABASE_URL}/functions/v1/db-rpc`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${window.ENV.MYSHOPSUPABASE_ANON_KEY}`
+            },
+            body: JSON.stringify({
+                action: 'toggle_storefront_product_secure',
+                params: {
+                    p_stock_id: item.id,
+                    p_enabled: enabled,
+                   
+                },
+                sessionToken,
+                deviceFingerprint: fingerprint
+            })
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to toggle');
+        }
+
+        // Update local item
+        item.show_in_storefront = enabled;
+
+        // Update button
+        btnText.textContent = enabled ? 'Remove from Storefront' : 'Show in Storefront';
+        btn.className = enabled
+            ? 'bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center'
+            : 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-600 hover:to-emerald-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center';
+
+        showMessageModal(
+            enabled ? '✅ Product added to storefront!' : '✅ Product removed from storefront',
+            'success',
+            2000
+        );
+
+        // Refresh stock table in background
+        if (typeof renderStock === 'function') renderStock();
+
+    } catch (err) {
+        console.error('Toggle storefront error:', err);
+        showMessageModal('❌ ' + err.message, 'error');
+        btnText.textContent = originalText;
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// TOGGLE FEATURED FROM MODAL
+// ═══════════════════════════════════════════════════════════════════
+async function toggleFeaturedFromModal(item) {
+    const btn = document.getElementById('modalFeaturedBtn');
+    const btnText = document.getElementById('modalFeaturedBtnText');
+    const originalText = btnText.textContent;
+
+    btn.disabled = true;
+    btnText.textContent = 'Processing...';
+
+    try {
+        const featured = !(item.is_featured === true);
+
+        // Validate: can only feature storefront items
+        if (featured && !item.show_in_storefront) {
+            throw new Error('Enable "Show in Storefront" first before featuring.');
+        }
+
+        const sessionToken = localStorage.getItem('sessionToken');
+        const fingerprint = await getDeviceFingerprint();
+
+        const res = await fetch(`${window.ENV.MYSHOPSUPABASE_URL}/functions/v1/db-rpc`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${window.ENV.MYSHOPSUPABASE_ANON_KEY}`
+            },
+            body: JSON.stringify({
+                action: 'toggle_stock_featured_secure',
+                params: {
+                    p_stock_id: item.id,
+                    p_featured: featured,
+                    
+                },
+                sessionToken,
+                deviceFingerprint: fingerprint
+            })
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to toggle featured');
+        }
+
+        item.is_featured = featured;
+
+        btnText.textContent = featured ? 'Unfeature' : 'Feature Product';
+        btn.className = featured
+            ? 'bg-gradient-to-r from-slate-500 to-slate-600 hover:from-slate-600 hover:to-slate-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center'
+            : 'bg-gradient-to-r from-yellow-500 to-yellow-600 hover:from-yellow-600 hover:to-yellow-700 text-white font-semibold py-3 px-6 rounded-lg shadow-lg transition duration-300 ease-in-out transform hover:scale-105 flex items-center';
+
+        showMessageModal(
+            featured 
+                ? '⭐ Product featured — will show first in storefront!' 
+                : '☆ Product unfeatured',
+            'success',
+            2000
+        );
+
+        if (typeof renderStock === 'function') renderStock();
+
+    } catch (err) {
+        console.error('Toggle featured error:', err);
+        showMessageModal('❌ ' + err.message, 'error');
+        btnText.textContent = originalText;
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+    
     document.getElementById('stockSubcategoryFilter')?.addEventListener('change', renderStock);
        stockCategoryFilter.addEventListener('change', renderStock);
            searchItems.addEventListener('input', filterStock);
@@ -74,6 +217,7 @@ async function showStockManagement() {
             
             // Load data
             await loadStockTOSAVE(); 
+            
               await renderStock();
             await loadSalesForYear(year);
            
@@ -278,20 +422,19 @@ async function renderStock() {
                     );
                 }
 
-                const actionsCell = document.createElement('td');
-                actionsCell.classList.add('px-6', 'py-4', 'text-sm', 'text-gray-500');
-
-                const deleteButton = document.createElement('button');
-                deleteButton.textContent = translate('delete') || 'Delete';
-                deleteButton.classList.add('bg-red-500', 'hover:bg-red-600', 'text-white', 'font-semibold', 'py-1', 'px-3', 'rounded-md', 'text-xs');
-                deleteButton.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    showConfirmationModal(
-                        `${translate('confirmation.deleteItem') || 'Delete'} "${item.name}"?`, 
-                        () => deleteItem(item.name)
-                    );
-                });
-                actionsCell.appendChild(deleteButton);
+        const actionsCell = document.createElement('td');
+        actionsCell.classList.add('px-6', 'py-4', 'text-sm', 'text-gray-500');
+        const deleteButton = document.createElement('button');
+        deleteButton.textContent = translate('delete') || 'Delete';
+        deleteButton.classList.add('bg-red-500', 'hover:bg-red-600', 'text-white', 'font-semibold', 'py-1', 'px-3', 'rounded-md', 'text-xs');
+        deleteButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            showConfirmationModal(
+                `${translate('confirmation.deleteItem') || 'Delete'} "${item.name}"?`,
+                () => deleteItem(item.id ?? item.stock_id ?? item.item_id)
+            );
+        });
+        actionsCell.appendChild(deleteButton);
                 
                 row.appendChild(numberCell);
                 row.appendChild(nameCell);
@@ -408,74 +551,168 @@ searchItems.addEventListener('input', async () => {
         renderStock();
     }, 300); // 300ms delay
 });
-async function deleteItem(itemName) {
-    // 1. Role Validation
+async function deleteItem(itemIdentifier) {
+    // 1. Role Validation (client-side — server also enforces)
     if (!currentUser || currentUser.role !== 'administrator') {
         showMessageModal(translations[currentLanguage]?.onlyAdminsCanDeleteStockItems || 'Only administrators can delete stock items.');
         return;
     }
 
-    if (typeof showLoading === 'function') showLoading();
+    AdminProgressBar.start();
 
     try {
         const client = getSB();
         if (!client) throw new Error('Database not connected');
         const currentUserId = await getcurrentUserId();
-
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
         const username = currentUser?.username || 'Unknown';
-        const now = new Date().toISOString();
 
-        // 2. Find the item locally first (Lightning fast, zero network requests!)
-        const item = stock.find(i => i.name.toLowerCase() === itemName.toLowerCase() && i.business_id === currentBusinessId);
+        // 2. Find the item locally
+        const idsMatch = (left, right) =>
+            left != null && right != null && String(left) === String(right);
+        const belongsToCurrentBusiness = (candidate) =>
+            candidate.business_id == null ||
+            currentBusinessId == null ||
+            idsMatch(candidate.business_id, currentBusinessId);
+        const getItemId = (candidate) =>
+            candidate.id ?? candidate.stock_id ?? candidate.item_id;
 
-        if (!item) {
-            throw new Error(`"${itemName}" not found in your stock.`);
+        let item = null;
+        if (itemIdentifier != null) {
+            item = stock.find(candidate =>
+                idsMatch(getItemId(candidate), itemIdentifier) &&
+                belongsToCurrentBusiness(candidate)
+            );
+            if (!item && typeof itemIdentifier === 'string') {
+                item = stock.find(candidate =>
+                    typeof candidate.name === 'string' &&
+                    candidate.name.toLowerCase() === itemIdentifier.toLowerCase() &&
+                    belongsToCurrentBusiness(candidate)
+                );
+            }
         }
 
-        // 3. Delete from Supabase using SECURE RPC
-        const { error: deleteError } = await client.rpc('delete_stock_secure', {
-            p_id: item.id,
-            p_business_id: currentBusinessId
-        });
+        if (!item) throw new Error(`Item not found in your stock.`);
 
-        if (deleteError) throw new Error('Failed to delete item: ' + deleteError.message);
+        const itemName = item.name;
+        const itemId = getItemId(item);
+        if (itemId == null) throw new Error('Item ID is missing; cannot delete this stock item.');
 
-        // 4. Log to stock history using SECURE RPC
-        const { error: historyError } = await client.rpc('insert_stock_history_secure', {
-             p_user_id: currentUserId,
-            p_record: {
-                action: 'Item Deleted',
-                item_name: itemName,
-                quantity_change: 'Item removed',
-                username: username,
-                business_id: currentBusinessId,
-                timestamp: now
+        // 3. Ask user to type the exact item name (client-side UX check)
+        const confirmName = await promptAsync({
+            title: "Confirm deletion",
+            message: `To confirm deletion, please type the exact item name:\n\n"${itemName}"`,
+            placeholder: itemName,
+            okText: "Delete",
+            cancelText: "Cancel",
+            validate: (value) => {
+                if (value.trim() !== itemName) {
+                    return "Item name does not match. Deletion cancelled.";
+                }
+                return null;
             },
-            p_business_id: currentBusinessId
         });
 
-        if (historyError) {
-            console.warn('Stock history recording warning:', historyError);
-            // We don't throw here, as the deletion succeeded. Failing the whole transaction just because history logging failed is usually undesirable.
+        if (confirmName === null) {
+            AdminProgressBar.complete();
+            return;
         }
 
-        // 5. Success message
+        // 4. Ask for the admin's password (verify via auth edge function)
+        const passwordVerified = await new Promise((resolve) => {
+            showPasswordPrompt(
+                "Security Check: Enter your password to delete this item",
+                async (pwd) => {
+                    if (!pwd) return resolve(false);
+                    try {
+                        const res = await fetch(`${window.ENV.MYSHOPSUPABASE_URL}/functions/v1/auth-login`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${window.ENV.MYSHOPSUPABASE_ANON_KEY}`
+                            },
+                            body: JSON.stringify({
+                                action: 'verify_password',
+                                username: currentUser.username,
+                                password: pwd,
+                                sessionToken: localStorage.getItem('sessionToken')
+                            })
+                        });
+                        const data = await res.json();
+                        resolve(data.success === true);
+                    } catch (e) {
+                        console.error('Password verification failed:', e);
+                        resolve(false);
+                    }
+                },
+                () => resolve(false)
+            );
+        });
+
+        if (!passwordVerified) {
+            throw new Error("Incorrect password. Deletion cancelled.");
+        }
+
+        // 5. 🔒 NEW: Use the stock-delete edge function with a one-time token
+        const sessionToken = localStorage.getItem('sessionToken');
+        const deviceFingerprint = await getDeviceFingerprint();
+
+        // 5a. Issue the token
+        const issueRes = await fetch(`${window.ENV.MYSHOPSUPABASE_URL}/functions/v1/stock-delete`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${window.ENV.MYSHOPSUPABASE_ANON_KEY}`
+            },
+            body: JSON.stringify({
+                action: 'issue',
+                sessionToken,
+                deviceFingerprint,
+                itemId
+            })
+        });
+        const issueData = await issueRes.json();
+        if (!issueRes.ok || !issueData.success || !issueData.deleteToken) {
+            throw new Error(issueData.error || 'Could not get deletion token');
+        }
+
+        // 5b. Confirm with the token
+        const confirmRes = await fetch(`${window.ENV.MYSHOPSUPABASE_URL}/functions/v1/stock-delete`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${window.ENV.MYSHOPSUPABASE_ANON_KEY}`
+            },
+            body: JSON.stringify({
+                action: 'confirm',
+                sessionToken,
+                deviceFingerprint,
+                itemId,
+                deleteToken: issueData.deleteToken
+            })
+        });
+        const confirmData = await confirmRes.json();
+        if (!confirmRes.ok || !confirmData.success) {
+            throw new Error(confirmData.error || 'Delete failed');
+        }
+
+        // 6. Success message
         showMessageModal(`"${itemName}" ${translations[currentLanguage]?.deletedFromStock || 'has been deleted from stock.'}`);
 
-        // 6. Refresh UI after successful deletion
+        // 7. Refresh UI
         if (typeof loadStock === 'function') await loadStock();
         if (typeof loadStockHistory === 'function') await loadStockHistory();
         if (typeof renderStock === 'function') await renderStock();
 
     } catch (error) {
         console.error('❌ Error deleting item:', error);
+        AdminProgressBar.complete();
         showMessageModal(error.message || (translations[currentLanguage]?.failedToDeleteItem || 'Failed to delete item.'));
     } finally {
-        // 🔥 Guarantee loading spinner hides even if an error occurs
-        if (typeof hideLoading === 'function') hideLoading();
+        AdminProgressBar.complete();
     }
 }
+
    function updateSubcategoryFilterOptions() {
         const subcategories = [...new Set(
             stock

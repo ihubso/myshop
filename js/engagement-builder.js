@@ -176,7 +176,6 @@ async hadSalesToday() {
     if (window.supabase && window.currentBusinessId) {
         try {
             const { data: count, error } = await window.supabase.client.rpc('check_sales_today_secure', {
-                p_business_id: window.currentBusinessId,
                 p_date: today
             });
             if (!error && count && count > 0) return true;

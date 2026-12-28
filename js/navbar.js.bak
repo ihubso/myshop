@@ -903,8 +903,8 @@ async function updatePlanBadgeFromBusinessInfo() {
     if (client && businessId) {
         try {
             // 🔥 Use the secure RPC function to bypass PgBouncer connection drops
-            const { data: bizInfoArray, error } = await client.rpc('get_business_info_secure', {
-                p_business_id: businessId
+            const { data: bizInfoArray, error } =  await callSecureRPC('get_business_info_secure', {
+               
             });
 
             // get_business_info_secure returns SETOF, so data is an array. We take the first item.

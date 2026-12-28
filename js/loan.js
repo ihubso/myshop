@@ -307,16 +307,16 @@ async function issueNewLoan() {
             purpose: purpose || '',
             status: 'Active',
             repayments: [],
-            business_id: currentBusinessId,
+           
             created_by: currentUser?.username || 'Unknown',
             created_at: new Date().toISOString()
         };
 
         // 🔥 SECURE INSERT: Use the secure RPC to insert the loan in ONE RLS-proof call
-        const { data: savedLoan, error } = await client.rpc('insert_loan_secure', {
+        const { data: savedLoan, error } =  await callSecureRPC('insert_loan_secure', {
             p_user_id: currentUserId,
             p_record: newLoan,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) throw error;
@@ -368,16 +368,16 @@ async function createLoanExpense(loan) {
             notes: `${translate('loan_id') || 'Loan ID'}: ${loan.id}, ${translate('interest_rate') || 'Interest'}: ${loan.interest_rate}%, ${translate('due') || 'Due'}: ${loan.due_date}`,
             type: 'loan',
             loan_id: loan.id,
-            business_id: currentBusinessId,
+           
             username: currentUser?.username || 'Unknown',
             created_at: new Date().toISOString()
         };
 
         // 🔥 SECURE INSERT: Reuse the secure RPC we just created to insert the expense in ONE RLS-proof call
-        const { error } = await client.rpc('insert_expense_secure', {
+        const { error } =  await callSecureRPC('insert_expense_secure', {
             p_user_id: currentUserId,
             p_record: expense,
-            p_business_id: currentBusinessId
+            
         });
 
         if (error) {
@@ -440,9 +440,9 @@ async function recordRepayment(event) {
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
         
         // 🔥 1. FETCH LOAN SECURELY
-        const { data: loan, error: loanError } = await client.rpc('get_loan_by_id_secure', {
+        const { data: loan, error: loanError } =  await callSecureRPC('get_loan_by_id_secure', {
             p_id: loanId,
-            p_business_id: currentBusinessId
+            
         });
 
         if (loanError || !loan) {
@@ -489,14 +489,14 @@ async function recordRepayment(event) {
         }
 
         // 🔥 2. UPDATE LOAN SECURELY
-        const { error: updateError } = await client.rpc('update_loan_secure', {
+        const { error: updateError } =  await callSecureRPC('update_loan_secure', {
             p_id: loanId,
             p_record: {
                 repayments: updatedRepayments,
                 status: newStatus,
                 paid_date: newStatus === 'Paid' ? date : null
             },
-            p_business_id: currentBusinessId
+            
         });
 
         if (updateError) throw updateError;
@@ -527,9 +527,10 @@ async function createRepaymentSale(loan, repayment) {
         const client = getSB();
         if (!client) return;
 
-        const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
+        const currentBusinessId =  await getBusinessId() || null;
         const currentUserId = await getcurrentUserId();
           const simpleId = generateSimpleSaleId();
+       
 
         const sale = {
                id: crypto.randomUUID(),
@@ -545,16 +546,17 @@ async function createRepaymentSale(loan, repayment) {
             is_loan_repayment: true,
             loan_id: loan.id,
               receipt_id: simpleId,
-            business_id: currentBusinessId,
+           
             username: currentUser?.username || 'Unknown',
             created_at: new Date().toISOString()
         };
 
         // 🔥 SECURE INSERT: Reuse the secure RPC we already created
-        const { error } = await client.rpc('insert_sale_secure', {
+        const { error } =  await callSecureRPC('insert_sale_secure', {
             p_user_id: currentUserId,
             p_record: sale,
-            p_business_id: currentBusinessId
+            
+            
         });
 
         if (error) {
@@ -618,7 +620,7 @@ function closeRepaymentHistoryModal() {
 }
 // Mark Loan as Paid - Using Database Field Names
 async function markLoanAsPaid(loanId) {
-    if (!confirm(translate('confirm_mark_paid') || 'Mark this loan as paid?')) return;
+    if (!await confirmAsync(translate('confirm_mark_paid') || 'Mark this loan as paid?')) return;
     
     try {
         const client = getSB();
@@ -630,9 +632,9 @@ async function markLoanAsPaid(loanId) {
         const currentBusinessId = currentUser?.business_id || businessInfo?.id || await getBusinessId() || null;
 
         // 🔥 1. FETCH LOAN SECURELY (Reusing the function we just created)
-        const { data: loan, error: loanError } = await client.rpc('get_loan_by_id_secure', {
+        const { data: loan, error: loanError } =  await callSecureRPC('get_loan_by_id_secure', {
             p_id: loanId,
-            p_business_id: currentBusinessId
+            
         });
 
         if (loanError || !loan) {
@@ -665,14 +667,14 @@ async function markLoanAsPaid(loanId) {
         }
         
         // 🔥 2. UPDATE LOAN SECURELY (Reusing the function we just created)
-        const { error: updateError } = await client.rpc('update_loan_secure', {
+        const { error: updateError } =  await callSecureRPC('update_loan_secure', {
             p_id: loanId,
             p_record: {
                 status: 'Paid',
                 paid_date: new Date().toISOString().split('T')[0],
                 repayments: updatedRepayments
             },
-            p_business_id: currentBusinessId
+            
         });
 
         if (updateError) throw updateError;

@@ -15,20 +15,30 @@ function closeMessageModal() {
     
 }
 
-    function showConfirmationModal(message, onConfirm, onCancel) {
-        confirmationModalText.textContent = message;
-        confirmationModal.classList.remove('hidden');
-        confirmYesBtn.onclick = null;
-        confirmNoBtn.onclick = null;
-        confirmYesBtn.onclick = () => {
-            confirmationModal.classList.add('hidden');
-            onConfirm();
-        };
-        confirmNoBtn.onclick = () => {
-            confirmationModal.classList.add('hidden');
-            if (onCancel) onCancel();
-        };
-    }
+function showConfirmationModal(message, onConfirm, onCancel) {
+    confirmationModalText.textContent = message;
+    confirmationModalText.style.whiteSpace = 'pre-line';   // ← add this
+    confirmationModal.classList.remove('hidden');
+    confirmYesBtn.onclick = null;
+    confirmNoBtn.onclick = null;
+    confirmYesBtn.onclick = () => {
+        confirmationModal.classList.add('hidden');
+        onConfirm();
+    };
+    confirmNoBtn.onclick = () => {
+        confirmationModal.classList.add('hidden');
+        if (onCancel) onCancel();
+    };
+}
+function confirmAsync(message) {
+    return new Promise((resolve) => {
+        showConfirmationModal(
+            message,
+            () => resolve(true),
+            () => resolve(false)
+        );
+    });
+}
 
     async function setupBusinessInfo(cashierName) {
         try {
@@ -368,6 +378,92 @@ function showPasswordPrompt(title, onConfirm, onCancel) {
     input.addEventListener('keypress', keyHandler);
 }
 
+function promptAsync(opts = {}) {
+    const {
+        title = "Enter value",
+        message = "",
+        placeholder = "",
+        defaultValue = "",
+        validate = null,
+        okText = "OK",
+        cancelText = "Cancel",
+    } = typeof opts === "string" ? { message: opts } : opts;
+
+    return new Promise((resolve) => {
+        const modal    = document.getElementById("promptModal");
+        const titleEl  = document.getElementById("promptModalTitle");
+        const msgEl    = document.getElementById("promptModalMessage");
+        const input    = document.getElementById("promptInput");
+        const errEl    = document.getElementById("promptModalError");
+        const okBtn    = document.getElementById("promptConfirmBtn");
+        const cancelBtn= document.getElementById("promptCancelBtn");
+
+        // Safety fallback if markup is missing
+        if (!modal || !input || !okBtn || !cancelBtn) {
+            console.warn("promptModal markup missing — falling back to native prompt");
+            resolve(window.prompt(message || title, defaultValue));
+            return;
+        }
+
+        titleEl.textContent = title;
+        msgEl.textContent   = message;
+        msgEl.style.display = message ? "" : "none";
+        input.placeholder   = placeholder;
+        input.value         = defaultValue;
+        errEl.textContent   = "";
+        errEl.classList.add("hidden");
+        okBtn.textContent    = okText;
+        cancelBtn.textContent= cancelText;
+
+        const cleanup = () => {
+            modal.classList.add("hidden");
+            modal.style.display = "none";
+            input.removeEventListener("keydown", onKey);
+            okBtn.removeEventListener("click", onOk);
+            cancelBtn.removeEventListener("click", onCancel);
+            modal.removeEventListener("click", onBackdrop);
+        };
+
+        const finish = (value) => {
+            cleanup();
+            resolve(value);
+        };
+
+        const onOk = () => {
+            const raw = input.value;
+            if (validate) {
+                const err = validate(raw);
+                if (err) {
+                    errEl.textContent = err;
+                    errEl.classList.remove("hidden");
+                    input.focus();
+                    return;
+                }
+            }
+            finish(raw.trim());
+        };
+
+        const onCancel = () => finish(null);
+
+        const onBackdrop = (e) => {
+            if (e.target === modal) finish(null);
+        };
+
+        const onKey = (e) => {
+            if (e.key === "Enter")  { e.preventDefault(); onOk(); }
+            if (e.key === "Escape") { e.preventDefault(); onCancel(); }
+        };
+
+        okBtn.addEventListener("click", onOk);
+        cancelBtn.addEventListener("click", onCancel);
+        modal.addEventListener("click", onBackdrop);
+        input.addEventListener("keydown", onKey);
+
+        modal.classList.remove("hidden");
+        modal.style.display = "flex";
+        setTimeout(() => input.focus(), 50);
+    });
+}
 async function handleFullReset() {
     const currentUser = getCurrentUser();
     if (!currentUser || currentUser.role !== 'administrator') {
@@ -502,15 +598,9 @@ function scrollModalToTop() {
       });
       scrollTopBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
     }
-function isMobileOrTablet() {
-    // Matches your CSS breakpoint. Change 1024 if you prefer 768.
-    return window.matchMedia('(max-width: 1024px)').matches;
-}
-
-function goToTop() {
-    if (!isMobileOrTablet()) return;   // desktop → do nothing
-    window.scrollTo({
-        top: 0,
-        behavior: 'smooth'
-    });
+    function goToTop() {
+  window.scrollTo({ 
+    top: 0, 
+    behavior: 'smooth' 
+  });
 }

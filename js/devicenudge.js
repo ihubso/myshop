@@ -56,18 +56,29 @@ const LOG = IS_DEV
   }
 
   function getUserId() { return window.currentUser?.id || null; }
-  function getBusinessId() {
-    return window.currentUser?.business_id || window.businessInfo?.id || null;
-  }
 
-  function buildShopUrl() {
+
+function buildShopUrl() {
     const biz = window.businessInfo || {};
     const rawName = biz.name || biz.business_name || 'shop';
     const slug = rawName.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
     const lang = localStorage.getItem('language') || 'en';
     const base = `${window.location.protocol}//${window.location.host}/shop/`;
-    return `${base}?lang=${encodeURIComponent(lang)}&business=${encodeURIComponent(slug)}`;
-  }
+
+    // 🚨 Preserve all existing query params
+    const currentParams = new URLSearchParams(window.location.search);
+    const mergedParams = new URLSearchParams();
+
+    mergedParams.set('lang', lang);
+    mergedParams.set('business', slug);
+    currentParams.forEach((value, key) => {
+        if (!mergedParams.has(key)) {
+            mergedParams.set(key, value);
+        }
+    });
+
+    return `${base}?${mergedParams.toString()}`;
+}
 
   async function copyToClipboard(text) {
     try {
@@ -91,9 +102,8 @@ const LOG = IS_DEV
     LOG('run() — reason:', reason);
 
     const userId = getUserId();
-    const bizId  = getBusinessId();
-    LOG('userId:', userId, '| bizId:', bizId);
-    if (!userId || !bizId) {
+    LOG('userId:', userId, );
+    if (!userId) {
       setTimeout(() => run('retry'), 1000);
       return;
     }
@@ -108,9 +118,7 @@ const LOG = IS_DEV
     const client = (typeof getSB === 'function' ? getSB() : window._sb);
     if (!client) { setTimeout(() => run('retry'), 1000); return; }
 
-    const { data, error } = await client.rpc('check_and_record_device_visit', {
-      p_user_id: userId,
-      p_business_id: bizId,
+    const { data, error } =  await callSecureRPC('check_and_record_device_visit_secure', {
       p_device_type: device,
     });
     LOG('RPC:', data, error);
@@ -127,11 +135,11 @@ const LOG = IS_DEV
   // ── Manual trigger ──
   function showManualBanner() {
     LOG('manual banner requested');
-    if (!window.businessInfo && !window.currentUser?.business_id) {
+    if (!window.businessInfo ) {
       LOG('waiting for business info…');
       const started = Date.now();
       const tick = () => {
-        if (window.businessInfo || window.currentUser?.business_id) {
+        if (window.businessInfo ) {
           renderBanner(deviceType(), null);
         } else if (Date.now() - started < 10_000) {
           setTimeout(tick, 300);
@@ -454,7 +462,7 @@ const LOG = IS_DEV
   async function waitForReady() {
     const started = Date.now();
     while (Date.now() - started < 30_000) {
-      if (getUserId() && getBusinessId()) {
+      if (getUserId()) {
         run('polling');
         return;
       }

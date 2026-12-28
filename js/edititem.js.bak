@@ -343,8 +343,8 @@ function enterEditMode() {
     
     // Handle image display
     if (currentItemBeingEdited.type === 'product') {
-        if (currentItemBeingEdited.imageUrl || currentItemBeingEdited.image) {
-            let imageUrl = currentItemBeingEdited.imageUrl || currentItemBeingEdited.image;
+        if (currentItemBeingEdited.imageUrl || currentItemBeingEdited.image_url) {
+            let imageUrl = currentItemBeingEdited.imageUrl || currentItemBeingEdited.image_url;
             if (imageUrl.startsWith('http')) {
                 editProductCurrentImage.src = imageUrl;
             } else if (imageUrl.startsWith('/')) {
@@ -472,7 +472,7 @@ async function updateItemDetails() {
         if (!itemId) throw new Error('Cannot update item: Missing item ID.');
 
         // ── 3. Upload new image (optional) ───────────────────────
-        let newImageUrl = currentItemBeingEdited.image
+        let newImageUrl = currentItemBeingEdited.image_url
                        || currentItemBeingEdited.imageUrl
                        || '';
 
@@ -525,7 +525,7 @@ async function updateItemDetails() {
             quantity:    newQuantity,
             price:       newPrice,                 // null is meaningful
             cost_price:  newCostPrice,             // null is meaningful
-            image:   newImageUrl || null,
+            image_url:   newImageUrl || null,
             category:    newCategory || null,
             subcategory: newSubcategory || null,
             barcode:     newBarcode || null,
@@ -537,12 +537,12 @@ async function updateItemDetails() {
         });
 
         // ── 6. Call secure RPC ───────────────────────────────────
-        const { data: updatedItemData, error: updateError } = await client.rpc(
+        const { data: updatedItemData, error: updateError } =  await callSecureRPC(
             'update_stock_secure',
             {
                 p_id:          itemId,
                 p_record:      updateData,
-                p_business_id: currentBusinessId
+                
             }
         );
 
@@ -580,10 +580,10 @@ async function updateItemDetails() {
                 timestamp:       now
             };
 
-            const { error: historyError } = await client.rpc('insert_stock_history_secure', {
+            const { error: historyError } =  await callSecureRPC('insert_stock_history_secure', {
                 p_user_id:     currentUserId,
                 p_record:      historyData,
-                p_business_id: currentBusinessId
+                
             });
 
             if (historyError) {
@@ -779,7 +779,7 @@ async function showItemDetailsModal(item, clickedRow = null){
         const modalNoImageViewMessage = document.getElementById('modalNoImageViewMessage');
         
         if (modalProductImageView && modalNoImageViewMessage) {
-            const imageUrl = item.imageUrl || item.image;
+            const imageUrl = item.imageUrl || item.image_url;
             
             if (item.type === 'product' && imageUrl) {
                 modalProductImageView.src = imageUrl;

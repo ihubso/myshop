@@ -1087,128 +1087,73 @@ async function createPushSubscription() {
         return null;
     }
 }
-// ========================================
-// 🔒 FIXED: SAVE PUSH SUBSCRIPTION WITH RETRY
-// ========================================
-async function savePushSubscriptionSecure(subscription, userId, businessId) {
-    // ─────────────────────────────────────────────
-    // 1. Validate inputs before touching the DB
-    // ─────────────────────────────────────────────
+async function savePushSubscriptionSecure(subscription, userId) {
     if (!subscription || !subscription.endpoint) {
         console.error('❌ savePushSubscriptionSecure: no subscription/endpoint');
         return { success: false, reason: 'no_subscription' };
     }
-    if (!userId || !businessId) {
-        console.warn('⚠️ savePushSubscriptionSecure: missing userId or businessId', {
-            userId, businessId
-        });
-        return { success: false, reason: 'missing_ids' };
+    if (!userId) {
+        console.warn('⚠️ savePushSubscriptionSecure: missing userId');
+        return { success: false, reason: 'missing_user_id' };
     }
 
-    // ─────────────────────────────────────────────
-    // 2. Extract keys safely
-    // ─────────────────────────────────────────────
     const p256dhBuf = subscription.getKey?.('p256dh');
     const authBuf   = subscription.getKey?.('auth');
 
     const p256dh = p256dhBuf ? arrayBufferToBase64(p256dhBuf) : '';
     const auth   = authBuf   ? arrayBufferToBase64(authBuf)   : '';
-    const key =window.ENV?.VAPIDPUBLICKEY;
+    const key = window.ENV?.VAPIDPUBLICKEY;
 
     if (!p256dh || !auth) {
-        console.error('❌ savePushSubscriptionSecure: subscription is missing p256dh or auth keys');
-        // still save locally as a fallback so we don't lose the endpoint
+        console.error('❌ savePushSubscriptionSecure: missing p256dh or auth keys');
         saveSubscriptionLocally(subscription);
         return { success: false, reason: 'missing_keys' };
     }
 
-    // ─────────────────────────────────────────────
-    // 3. Get Supabase client
-    // ─────────────────────────────────────────────
-    const client = typeof getSB === 'function' ? getSB() : null;
-    if (!client) {
-        console.warn('⚠️ No Supabase client — saving locally only');
+    const sessionToken = localStorage.getItem('sessionToken');
+    if (!sessionToken) {
+        console.warn('⚠️ savePushSubscriptionSecure: no sessionToken');
         saveSubscriptionLocally(subscription);
-        return { success: false, reason: 'no_client' };
+        return { success: false, reason: 'no_session' };
     }
 
-    // ─────────────────────────────────────────────
-    // 4. Call the secure RPC (does INSERT **or** UPDATE)
-    // ─────────────────────────────────────────────
-    let data = null;
-    let error = null;
+    // 🔧 FIXED — 2-arg callSecureRPC form
+    const res = await callSecureRPC('create_push_subscription_secure', {
+        p_endpoint:   subscription.endpoint,
+        p_p256dh:     p256dh,
+        p_auth:       auth,
+        p_user_agent: navigator.userAgent.slice(0, 500),
+        p_vapid_key:  key
+    });
 
-    try {
-        const res = await client.rpc('create_push_subscription_secure', {
-            p_endpoint:    subscription.endpoint,
-            p_p256dh:      p256dh,
-            p_auth:        auth,
-            p_user_agent:  navigator.userAgent.slice(0, 500), // guard against giant UA strings
-            p_user_id:     String(userId),                    // column is text
-            p_business_id: businessId,
-            p_vapid_key:   key,
-           
-        });
-        data  = res.data;
-        error = res.error;
-    } catch (thrown) {
-        console.error('❌ RPC threw (network / client error):', thrown);
-        saveSubscriptionLocally(subscription);
-        return { success: false, reason: 'rpc_threw', error: thrown };
-    }
+    const data  = res.data;
+    const error = res.error;
 
-    // ─────────────────────────────────────────────
-    // 5. Handle RPC error
-    // ─────────────────────────────────────────────
     if (error) {
-        console.error('❌ create_push_subscription_secure failed:', {
-            message: error.message,
-            code: error.code,
-            details: error.details,
-            hint: error.hint
-        });
-
-        // Save the browser subscription locally so nothing is lost.
+        console.error('❌ create_push_subscription_secure failed:', error);
         saveSubscriptionLocally(subscription);
-
-        // Map common Postgres error codes to readable reasons
         const reason =
             error.code === '23505' ? 'duplicate_endpoint' :
             error.code === '23503' ? 'foreign_key_violation' :
             error.code === '42501' ? 'permission_denied' :
             error.code === 'PGRST202' ? 'rpc_not_found' :
+            error.code === 'PGRST203' ? 'overload_ambiguous' :
             'rpc_error';
-
         return { success: false, reason, error };
     }
 
-    // ─────────────────────────────────────────────
-    // 6. Success — verify the row we got back
-    // ─────────────────────────────────────────────
     if (!data || !data.id) {
-        console.warn('⚠️ RPC returned no row — treating as soft failure');
+        console.warn('⚠️ RPC returned no row');
         saveSubscriptionLocally(subscription);
         return { success: false, reason: 'no_row_returned', data };
     }
 
-    // Optional: cross-check that the row belongs to this business
-    if (data.business_id && data.business_id !== businessId) {
-        console.error('❌ Returned row has a different business_id!', {
-            expected: businessId,
-            got: data.business_id
-        });
-        return { success: false, reason: 'business_mismatch', data };
-    }
-
-    console.log('✅ Push subscription saved via RPC:', {
+    console.log('✅ Push subscription saved:', {
         id: data.id,
         endpoint: data.endpoint?.slice(0, 40) + '…',
-        business_id: data.business_id,
-        user_id: data.user_id,
         updated_at: data.updated_at
     });
 
-    // Mirror to localStorage as a cache (helps offline / debugging)
     saveSubscriptionLocally(subscription);
 
     return {
@@ -1219,7 +1164,6 @@ async function savePushSubscriptionSecure(subscription, userId, businessId) {
         row: data
     };
 }
-
 // Local backup save
 function saveSubscriptionLocally(subscription) {
     try {
@@ -1377,17 +1321,17 @@ const NOTFY = `${MYSUPABASE_URL}/functions/v1/NOTIFYME`;
 async function sendBusinessNotification({ type, title, body, businessId, data = {}, customUrl = null }) {
     try {
         const userId = await getcurrentUserId();
-        const resolvedBusinessId =  await getBusinessId() || null;
+        const sessionToken = localStorage.getItem('sessionToken');
 
-        if (!userId || !resolvedBusinessId) {
-            console.log('⚠️ No user/business, skipping NOTIFYME push');
+        if (!userId || !sessionToken) {
+            console.log('⚠️ No user/session, skipping NOTIFYME push');
             return null;
         }
 
         const resolvedUrl = customUrl || data.customUrl || data.url || `${window.location.origin}/shop/`;
         const payload = {
             type,
-            business_id: resolvedBusinessId,
+            sessionToken,          
             title,
             body,
             customUrl: resolvedUrl,
@@ -1398,7 +1342,7 @@ async function sendBusinessNotification({ type, title, body, businessId, data = 
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'Authorization':  `Bearer ${MY_ANON_KEY}` 
+                'Authorization': `Bearer ${MY_ANON_KEY}`
             },
             body: JSON.stringify(payload)
         });
@@ -1703,10 +1647,6 @@ async function testNativeNotification() {
       justify-content: center;
       gap: 12px;
       box-shadow: 0 2px 8px rgba(0,0,0,0.04);
-
-            @mediaprint {
-            display: none
-              }  
     `;
 
     // Icon
@@ -1747,7 +1687,21 @@ async function testNativeNotification() {
       } else {
         btn.innerHTML = '→ ' + (bc.linkLabel || 'Open link');
         btn.addEventListener('click', () => {
-          window.open(bc.linkUrl, '_blank', 'noopener,noreferrer');
+          // 🚨 AUTO-INJECT BROADCAST ID FOR UPDATE LINKS
+          let finalUrl = bc.linkUrl;
+          let preserveUpdateOpener = false;
+
+          // If the link contains '/update/', append the dismissedBroadcastIds parameter
+          if (finalUrl.includes('/update/')) {
+            const urlObj = new URL(finalUrl, window.location.href);
+            const dismissIds = JSON.stringify([bc.id]);
+            urlObj.searchParams.set('dismissedBroadcastIds', dismissIds);
+            finalUrl = urlObj.toString();
+            preserveUpdateOpener = urlObj.origin === window.location.origin;
+            console.log('🔗 Update link with auto-injected broadcast ID:', finalUrl);
+          }
+
+          window.open(finalUrl, '_blank', preserveUpdateOpener ? '' : 'noopener,noreferrer');
         });
       }
       el.appendChild(btn);
