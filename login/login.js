@@ -9,9 +9,6 @@ const SUPABASE_ANON_KEY = window.ENV?.MYSHOPSUPABASE_ANON_KEY ;
 // ============================================
 const GOOGLE_CLIENT_ID = '232326133215-rp3afh4i2raqga1aff78g6f814c40m90.apps.googleusercontent.com';
 
-
-
-
 function getSB() {
     if (window._sb) return window._sb;
     if (window.supabase?.createClient) {
@@ -33,6 +30,49 @@ function safeGetUrlParams() {
         return out;
     } catch (e) {
         return {};
+    }
+}
+
+// ============================================
+// ⭐ NEW — SESSION HELPERS (sessionToken is the only identity)
+// The server derives business_id from the session token's SHA-256 hash.
+// The client NEVER sends or stores a business id.
+// ============================================
+function getSessionToken() {
+    try {
+        return localStorage.getItem('sessionToken')
+            || localStorage.getItem('rememberMeSessionToken')
+            || null;
+    } catch (_) { return null; }
+}
+
+async function callAuth(action, payload = {}) {
+    const token = getSessionToken();
+    return callAuthFunction(action, { ...payload, sessionToken: token });
+}
+
+// Validate a stored session token on the login page. Returns
+// { ok: true, user } on success, or { ok: false, deviceLimit, reason } on failure.
+async function validateStoredSession() {
+    const token = getSessionToken();
+    if (!token) return { ok: false, reason: null };
+
+    try {
+        const v = await callAuthFunction('verify', {
+            sessionToken: token,
+            deviceFingerprint: await getDeviceFingerprint()
+        });
+        if (v.success) return { ok: true, user: v.data.userData };
+
+        // Server revoked the session if the device wasn't registered.
+        // That's a legitimate "device no longer authorized" state.
+        return {
+            ok: false,
+            deviceLimit: !!v.data?.deviceLimit,
+            reason: v.data?.deviceLimit ? '4' : '2'
+        };
+    } catch (_) {
+        return { ok: false, reason: '1' };
     }
 }
 
@@ -61,100 +101,30 @@ async function getDeviceFingerprint() {
     return 'DEV_' + hashHex.substring(0, 16); 
 }
 
+// ⚠️ DEPRECATED — do not call from the login page anymore.
+// This function calls Supabase RPCs directly with a businessId, which the
+// server no longer hands to the client. Device-limit + device-registration
+// now happen server-side inside `login` / `google_login` / `verify`.
+// Kept only so any legacy page that still references it doesn't crash.
 async function enforceDeviceLimit(client, businessId, businessInfo, errorEl, btn, resetBtnHTML, retryCallback) {
-    const fingerprint = await getDeviceFingerprint();
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-
-    const { data: activeFingerprints, error: devError } = await client.rpc('get_active_device_fingerprints_secure', {
-        p_business_id: businessId,
-        p_seven_days_ago: sevenDaysAgo
-    });
-
-    if (devError) {
-        console.error("Device check error (table might not exist yet):", devError);
-        return true;
-    }
-
-    const fingerprintsArray = activeFingerprints || [];
-    const currentDeviceCount = fingerprintsArray.length;
-    const maxAllowed = businessInfo?.max_devices || 1;
-
-    const isMyDeviceRegistered = fingerprintsArray.includes(fingerprint);
-
-    if (currentDeviceCount >= maxAllowed && !isMyDeviceRegistered) {
-
-        window._deviceLimitRetryCallback = retryCallback;
-        window._deviceLimitBusinessId = businessId;
-
-        const upgradeUrl = buildRedirectUrl({
-            username: localStorage.getItem('currentUsername') || 'user',
-            role: localStorage.getItem('currentRole') || 'administrator',
-            userId: localStorage.getItem('currentUserId') || '',
-            businessId: businessId,
-            businessInfo: businessInfo,
-            provider: localStorage.getItem('loginMethod') || 'email',
-            redirectType: 'pricing',
-            returnTo: 'login'
-        });
-
-        if (errorEl) {
-            errorEl.innerHTML = `
-                ❌ <strong>Device Limit Reached!</strong><br><br>
-                Your <strong>${businessInfo?.license_plan || 'current'}</strong> plan allows <strong>${maxAllowed} device${maxAllowed > 1 ? 's' : ''}</strong>.<br><br>
-                <span style="color:#6b7280;font-size:13px;">Don't have access to your other device? No problem — you can log them all out from here.</span><br><br>
-
-                <button type="button" onclick="forceLogoutAllDevices()" style="background:#ef4444;color:white;border:none;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600;width:100%;margin-bottom:8px;font-size:14px;">
-                    🔓 Log Out All Other Devices & Sign In
-                </button>
-
-                <button type="button" onclick="window.location.href='${upgradeUrl}'" style="background:#3b82f6;color:white;border:none;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600;width:100%;font-size:14px;">
-                    👑 Upgrade Plan for More Devices
-                </button>
-            `;
-            errorEl.classList.remove('hidden');
-        }
-        if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = resetBtnHTML;
-        }
-        return false;
-    }
-
-    const { error: upsertError } = await client.rpc('upsert_active_device_secure', {
-        p_business_id: businessId,
-        p_device_fingerprint: fingerprint,
-        p_device_name: navigator.userAgent.substring(0, 50),
-        p_last_active: new Date().toISOString()
-    });
-
-    if (upsertError) {
-        console.error("Device registration error:", upsertError);
-    } else {
-        console.log(`✅ Device registered. (${currentDeviceCount + (isMyDeviceRegistered ? 0 : 1)}/${maxAllowed} devices used)`);
-    }
-
+    console.warn('enforceDeviceLimit() is deprecated — device limit is enforced server-side now. Skipping.');
     return true;
 }
 
 // ============================================
 // 🔓 FORCE LOGOUT ALL OTHER DEVICES
+// Server derives business_id from the challenge row.
+// Client only sends deviceChallengeToken.
 // ============================================
-
 async function forceLogoutAllDevices() {
-   const businessId = window._deviceLimitBusinessId;
     const deviceChallengeToken = window._deviceLimitChallenge;
 
-    console.log('🔍 Force Logout — starting', { businessId, hasChallenge: !!deviceChallengeToken });
+    console.log('🔍 Force Logout — starting', { hasChallenge: !!deviceChallengeToken });
 
-    if (!businessId) {
-        alert('⚠️ Could not determine your business. Please refresh and try again.');
-        return;
-    }
     if (!deviceChallengeToken) {
         alert('⚠️ Session expired. Please log out and log in again to reset your devices.');
         return;
     }
-
 
     const buttons = document.querySelectorAll('#loginError button');
     buttons.forEach(b => {
@@ -167,9 +137,8 @@ async function forceLogoutAllDevices() {
     }
 
     try {
-      const result = await callAuthFunction('force_logout_devices', {
-            businessId,
-            deviceChallengeToken,   // ⭐ send it
+        const result = await callAuthFunction('force_logout_devices', {
+            deviceChallengeToken
         });
 
         if (!result.success) {
@@ -185,7 +154,7 @@ async function forceLogoutAllDevices() {
             return;
         }
 
-        console.log('✅ Devices + sessions cleared for business:', businessId);
+        console.log('✅ Devices + sessions cleared');
 
         try {
             localStorage.removeItem('sessionToken');
@@ -196,11 +165,10 @@ async function forceLogoutAllDevices() {
         if (buttons[0]) {
             buttons[0].innerHTML = '✅ Devices cleared! Signing you in...';
         }
-        
- if (result.success) {
-            delete window._deviceLimitChallenge;
-            delete window._deviceLimitBusinessId;
-        }
+
+        delete window._deviceLimitChallenge;
+        delete window._deviceLimitBusinessId;
+
         setTimeout(() => {
             console.log('🔄 Retrying login callback...');
             if (typeof window._deviceLimitRetryCallback === 'function') {
@@ -305,13 +273,15 @@ function clearSessionToken() {
 
 // ============================================
 // SMART REDIRECT BUILDER
+// ✅ FIX: prefer business slug (public, non-secret) over name
+// The server scrubs business_info.id but keeps slug + name.
 // ============================================
 
 function buildRedirectUrl({
     username,
     role,
     userId,
-    businessId,
+    businessId,           // kept for back-compat, no longer required
     businessInfo,
     provider = 'email',
     redirectType = 'pricing',
@@ -320,7 +290,9 @@ function buildRedirectUrl({
     const lang = localStorage.getItem('language') || 'en';
     const biz = businessInfo || window.businessInfo || null;
 
+    // ✅ slug → name → fallback
     const businessName = (
+        biz?.slug ||
         biz?.name ||
         biz?.business_name ||
         'shop'
@@ -410,14 +382,10 @@ async function processGoogleCredential(credential) {
             }
 
             // ─── Device limit ───
-    if (data.deviceLimit) {
-                const resolvedBizId =
-                    data.userData?.businessId ||
-                    data.businessId ||
-                    localStorage.getItem('businessId');
-
-                window._deviceLimitBusinessId = resolvedBizId;
-                window._deviceLimitChallenge = data.deviceChallengeToken || null;   // ⭐ NEW
+            // ✅ FIX: server no longer sends businessId. Only the challenge token
+            // is needed — force_logout_devices derives business_id from it.
+            if (data.deviceLimit) {
+                window._deviceLimitChallenge = data.deviceChallengeToken || null;
                 window._deviceLimitRetryCallback = () => {
                     if (window._lastGoogleCredential) {
                         processGoogleCredential(window._lastGoogleCredential);
@@ -431,6 +399,17 @@ async function processGoogleCredential(credential) {
                     'warning'
                 );
 
+                const upgradeUrl = buildRedirectUrl({
+                    username: data.userData?.username || '',
+                    role: data.userData?.role || 'administrator',
+                    userId: data.userData?.userId || '',
+                    businessId: null,
+                    businessInfo: null,
+                    provider: 'google',
+                    redirectType: 'pricing',
+                    returnTo: 'login'
+                });
+
                 if (errorEl) {
                     errorEl.innerHTML = `
                         ❌ <strong>Device Limit Reached!</strong><br><br>
@@ -438,16 +417,7 @@ async function processGoogleCredential(credential) {
                         <button type="button" onclick="forceLogoutAllDevices()" style="background:#ef4444;color:white;border:none;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600;width:100%;margin-bottom:8px;font-size:14px;">
                             🔓 Log Out All Other Devices &amp; Sign In
                         </button>
-                        <button type="button" onclick="window.location.href='${buildRedirectUrl({
-                            username: data.userData?.username || '',
-                            role: data.userData?.role || 'administrator',
-                            userId: data.userData?.userId || '',
-                            businessId: data.userData?.businessId || '',
-                            businessInfo: null,
-                            provider: 'google',
-                            redirectType: 'pricing',
-                            returnTo: 'login'
-                        })}'" style="background:#3b82f6;color:white;border:none;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600;width:100%;font-size:14px;">
+                        <button type="button" onclick="window.location.href='${upgradeUrl}'" style="background:#3b82f6;color:white;border:none;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600;width:100%;font-size:14px;">
                             👑 Upgrade Plan for More Devices
                         </button>
                     `;
@@ -476,6 +446,8 @@ async function processGoogleCredential(credential) {
                 return;
             }
 
+            // ─── License expired / requires upgrade ───
+            // ✅ FIX: pass data.businessInfo through so buildRedirectUrl can use slug
             if (data.requiresUpgrade) {
                 if (data.sessionToken) {
                     try {
@@ -484,11 +456,11 @@ async function processGoogleCredential(credential) {
                         localStorage.setItem('loginMethod', 'google');
                     } catch (_) {}
                 }
-                if (data.userData) {
+                if (data.businessInfo) {
                     try {
-                        if (data.userData.username)   localStorage.setItem('currentUsername', data.userData.username);
-                        if (data.userData.role)       localStorage.setItem('currentRole', data.userData.role);
-                        if (data.userData.email)      localStorage.setItem('userEmail', data.userData.email);
+                        window.businessInfo = data.businessInfo;
+                        if (data.businessInfo.license_plan)   localStorage.setItem('licensePlan', data.businessInfo.license_plan);
+                        if (data.businessInfo.license_status) localStorage.setItem('licenseStatus', data.businessInfo.license_status);
                     } catch (_) {}
                 }
 
@@ -498,8 +470,8 @@ async function processGoogleCredential(credential) {
                     username: data.userData?.username || '',
                     role: data.userData?.role || 'administrator',
                     userId: data.userData?.userId || '',
-                    businessId: data.userData?.businessId || '',
-                    businessInfo: null,
+                    businessId: null,
+                    businessInfo: data.businessInfo || null,   // ← was null
                     provider: 'google',
                     redirectType: 'pricing',
                     returnTo: 'google'
@@ -541,8 +513,8 @@ async function processGoogleCredential(credential) {
             username: userData.username,
             role: userData.role,
             userId: userData.userId,
-            businessId: userData.businessId,
-            businessInfo,
+            businessId: null,
+            businessInfo: businessInfo,
             provider: 'google',
             redirectType: 'shop',
             returnTo: 'google'
@@ -576,14 +548,8 @@ function resetGoogleButtons() {
     });
 }
 
-
-// ============================================
-// GOOGLE CREDENTIAL RESPONSE HANDLER
-// ============================================
-
 // ============================================
 // GOOGLE SIGN-IN — unified entry point
-// Runs in BOTH normal browser and Electron.
 // ============================================
 function initGoogleSignIn() {
   const isElectron =
@@ -600,9 +566,6 @@ function initGoogleSignIn() {
   }
 }
 
-// ─────────────────────────────────────────────
-// WEB PATH — GIS iframe button (Chrome/Safari/Firefox)
-// ─────────────────────────────────────────────
 function initGoogleSignInWeb() {
   if (typeof google === 'undefined' || !google.accounts) {
     console.warn('Google Identity Services not loaded yet, retrying…');
@@ -641,7 +604,6 @@ function initGoogleSignInWeb() {
       });
     });
 
-    // One Tap — safe in browsers, skipped in Electron (we don't get here)
     try { google.accounts.id.prompt(); } catch (_) { /* ignore */ }
 
     console.log('✅ Web Google Sign-In initialized');
@@ -650,13 +612,9 @@ function initGoogleSignInWeb() {
   }
 }
 
-// ─────────────────────────────────────────────
-// ELECTRON PATH — system browser + deep link
-// ─────────────────────────────────────────────
 function initGoogleSignInElectron() {
   console.log('🖥️ Electron Google sign-in path active');
 
-  // 1. Listen for the credential that comes back from main via deep link
   const unsubscribe = window.desktopApp.onGoogleLoginResult(({ credential, error }) => {
     try { unsubscribe(); } catch (_) {}
     setGoogleButtonsBusy(false);
@@ -670,16 +628,13 @@ function initGoogleSignInElectron() {
       return;
     }
 
-    // Same downstream path as web — `google_login` Edge Function untouched
     handleGoogleCredentialResponse({ credential });
   });
 
-  // 2. Wire up the buttons to open the system browser
   ['googleLoginBtn', 'googlesignupBtn'].forEach((btnId) => {
     const btn = document.getElementById(btnId);
     if (!btn) return;
 
-    // Replace the element so any old onclick handlers are gone
     const fresh = btn.cloneNode(true);
     btn.parentNode.replaceChild(fresh, btn);
 
@@ -697,9 +652,6 @@ function initGoogleSignInElectron() {
   });
 }
 
-// ─────────────────────────────────────────────
-// Shared helpers (work in both environments)
-// ─────────────────────────────────────────────
 function setGoogleButtonsBusy(busy) {
   ['googleLoginBtn', 'googlesignupBtn'].forEach((btnId) => {
     const btn = document.getElementById(btnId);
@@ -712,7 +664,6 @@ function setGoogleButtonsBusy(busy) {
   });
 }
 
-// Called by the web GIS callback AND by the Electron deep-link handler
 function handleGoogleCredentialResponse(response) {
   console.log('🔑 Google credential received (source:',
     window.IS_ELECTRON ? 'Electron deep link' : 'GIS iframe', ')');
@@ -733,6 +684,7 @@ function handleGoogleCredentialResponse(response) {
     resetGoogleButtons();
   }
 }
+
 // ============================================
 // COMPLETE LOGIN FUNCTION (Email/Password)
 // ============================================
@@ -746,7 +698,6 @@ async function handleLogin(e) {
     const errorEl = document.getElementById('loginError');
     const btn = document.getElementById('loginBtn');
 
-    // STEP 1: Validate inputs
     if (!username) {
         errorEl.textContent = translate('enter_username_error', 'Please enter your username.');
         errorEl.classList.remove('hidden');
@@ -758,12 +709,10 @@ async function handleLogin(e) {
         return;
     }
 
-    // STEP 2: Disable button & show loading
     btn.disabled = true;
     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Logging in...';
     errorEl.classList.add('hidden');
 
-    // STEP 3: Call Edge Function
     const client = getSB();
     if (!client) {
         errorEl.textContent = '⚠️ Cannot connect to database. Check your internet connection and try again.';
@@ -774,7 +723,6 @@ async function handleLogin(e) {
     }
 
     try {
-        // STEP 4: Call Edge Function
         const result = await callAuthFunction('login', {
             username,
             password,
@@ -783,40 +731,38 @@ async function handleLogin(e) {
             deviceFingerprint: await getDeviceFingerprint()
         });
 
-        // STEP 5: Handle errors
         if (!result.success) {
             const { data } = result;
 
-   if (data.deviceLimit) {
-                const urlP = safeGetUrlParams();
-                const resolvedBizId =
-                    data.userData?.businessId ||
-                    data.businessId ||
-                    urlP.id ||
-                    urlP.businessId ||
-                    localStorage.getItem('businessId');
-
-                window._deviceLimitBusinessId = resolvedBizId;
-                window._deviceLimitChallenge = data.deviceChallengeToken || null;   // ⭐ NEW
+            // ─── Device limit ───
+            // ✅ FIX: server no longer sends businessId. Only challenge token needed.
+            if (data.deviceLimit) {
+                window._deviceLimitChallenge = data.deviceChallengeToken || null;
                 window._deviceLimitRetryCallback = () => handleLogin(e);
-                showModal(`Device limit reached. Your plan allows ${data.maxDevices} devices.`, 'warning');
+
+                showModal(
+                    `Device limit reached. Your plan allows ${data.maxDevices} device${data.maxDevices > 1 ? 's' : ''}.`,
+                    'warning'
+                );
+
+                const upgradeUrl = buildRedirectUrl({
+                    username,
+                    role,
+                    userId: data.userData?.userId || '',
+                    businessId: null,
+                    businessInfo: null,
+                    provider: 'email',
+                    redirectType: 'pricing',
+                    returnTo: 'login'
+                });
 
                 errorEl.innerHTML = `
                     ❌ <strong>Device Limit Reached!</strong><br><br>
                     Your plan allows <strong>${data.maxDevices} device${data.maxDevices > 1 ? 's' : ''}</strong>.<br><br>
                     <button type="button" onclick="forceLogoutAllDevices()" style="background:#ef4444;color:white;border:none;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600;width:100%;margin-bottom:8px;font-size:14px;">
-                        🔓 Log Out All Other Devices & Sign In
+                        🔓 Log Out All Other Devices &amp; Sign In
                     </button>
-                    <button type="button" onclick="window.location.href='${buildRedirectUrl({
-                        username: username,
-                        role: role,
-                        userId: data.userData?.userId || username,
-                        businessId: data.userData?.businessId || '',
-                        businessInfo: null,
-                        provider: 'email',
-                        redirectType: 'pricing',
-                        returnTo: 'login'
-                    })}'" style="background:#3b82f6;color:white;border:none;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600;width:100%;font-size:14px;">
+                    <button type="button" onclick="window.location.href='${upgradeUrl}'" style="background:#3b82f6;color:white;border:none;padding:11px 16px;border-radius:8px;cursor:pointer;font-weight:600;width:100%;font-size:14px;">
                         👑 Upgrade Plan for More Devices
                     </button>
                 `;
@@ -826,9 +772,9 @@ async function handleLogin(e) {
                 return;
             }
 
-        
+            // ─── License expired / requires upgrade ───
+            // ✅ FIX: pass data.businessInfo through so buildRedirectUrl can use slug
             if (data.requiresUpgrade) {
-                // ⭐ Save session BEFORE redirecting so /pricing/ can identify us
                 if (data.sessionToken) {
                     try {
                         localStorage.setItem('sessionToken', data.sessionToken);
@@ -836,17 +782,10 @@ async function handleLogin(e) {
                         localStorage.setItem('loginMethod', 'email');
                     } catch (_) {}
                 }
-                if (data.userData) {
-                    try {
-                        if (data.userData.username)   localStorage.setItem('currentUsername', data.userData.username);
-                        if (data.userData.role)       localStorage.setItem('currentRole', data.userData.role);
-                        if (data.userData.email)      localStorage.setItem('userEmail', data.userData.email);
-                    } catch (_) {}
-                }
                 if (data.businessInfo) {
                     try {
                         window.businessInfo = data.businessInfo;
-                        if (data.businessInfo.license_plan) localStorage.setItem('licensePlan', data.businessInfo.license_plan);
+                        if (data.businessInfo.license_plan)   localStorage.setItem('licensePlan', data.businessInfo.license_plan);
                         if (data.businessInfo.license_status) localStorage.setItem('licenseStatus', data.businessInfo.license_status);
                     } catch (_) {}
                 }
@@ -855,11 +794,11 @@ async function handleLogin(e) {
                 errorEl.classList.remove('hidden');
 
                 const pricingRedirectUrl = buildRedirectUrl({
-                    username: username,
-                    role: role,
-                    userId: data.userData?.userId || username,
-                    businessId: data.userData?.businessId || '',
-                    businessInfo: null,
+                    username,
+                    role,
+                    userId: data.userData?.userId || '',
+                    businessId: null,
+                    businessInfo: data.businessInfo || null,   // ← was null
                     provider: 'email',
                     redirectType: 'pricing',
                     returnTo: 'login'
@@ -883,7 +822,6 @@ async function handleLogin(e) {
 
         const { sessionToken, userData, businessInfo } = result.data;
 
-        // ✅ FIX: guard against malformed success responses
         if (!sessionToken || !userData) {
             console.error('login returned success but missing sessionToken/userData', result);
             errorEl.textContent = 'Login succeeded but session data is missing. Please try again.';
@@ -893,7 +831,6 @@ async function handleLogin(e) {
             return;
         }
 
-        // ✅ FIX: clear stale remember-me values first, then store per preference
         try {
             localStorage.removeItem('rememberMeSessionToken');
             localStorage.removeItem('rememberedUser');
@@ -917,7 +854,7 @@ async function handleLogin(e) {
             username: userData.username,
             role: userData.role,
             userId: userData.userId,
-            businessId: userData.businessId,
+            businessId: null,
             businessInfo: businessInfo,
             provider: userData.provider || 'email',
             redirectType: 'shop',
@@ -989,7 +926,6 @@ async function handleForgot(e) {
         lastResetEmail = email;
         localStorage.setItem('resetEmail', email);
 
-        // ✅ FIX: URL typo ('/reset-your-password/' → '/reset-your-password/')
         const redirectUrl = '/reset-your-password/?email=' + encodeURIComponent(email) + '&source=login&t=' + Date.now();
 
         console.log('🔗 Redirecting to reset password:', redirectUrl);
@@ -1064,23 +1000,43 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 10000);
     }
 
-    // Check for existing session
-    const client = getSB();
-    if (client) {
-        client.auth.getSession().then(({ data }) => {
-            if (data.session) {
-                console.log('Existing session found, checking redirect...');
-                const redirect = localStorage.getItem('redirectAfterLogin') || 'pricing';
-                if (redirect === 'pricing') {
-                    window.location.href = '/pricing/';
-                } else if (redirect === 'setup') {
-                    window.location.href = '/setup/';
-                } else {
-                    window.location.href = '/shop/';
-                }
+    // ✅ FIX: Validate stored sessionToken server-side instead of calling
+    // getSB().auth.getSession() — that's Supabase auth, unrelated to our
+    // custom `user_sessions` table, so it always returned null.
+    (async () => {
+        const result = await validateStoredSession();
+
+        if (result.ok) {
+            console.log('✅ Valid session token found, redirecting...');
+            const redirect = localStorage.getItem('redirectAfterLogin') || 'shop';
+            if (redirect === 'pricing') window.location.href = '/pricing/';
+            else if (redirect === 'setup') window.location.href = '/setup/';
+            else window.location.href = '/shop/?source=session_restore';
+            return;
+        }
+
+        // No token at all → just stay on login
+        if (!result.reason) return;
+
+        // Token existed but was invalid/revoked/device-not-authorized
+        clearSessionToken();
+        if (result.deviceLimit) {
+            const dr = localStorage.getItem('deviceLimitReason');
+            const d = dr ? JSON.parse(dr) : null;
+            if (d) {
+                showModal(
+                    `Device limit reached. Your plan allows ${d.maxDevices} device${d.maxDevices > 1 ? 's' : ''}.`,
+                    'warning'
+                );
             }
-        });
-    }
+        }
+        const loginError = document.getElementById('loginError');
+        if (loginError && loginReasonMessages[result.reason]) {
+            loginError.textContent = loginReasonMessages[result.reason];
+            loginError.classList.remove('hidden');
+        }
+        localStorage.removeItem('deviceLimitReason');
+    })();
 });
 
 // Close modal on outside click
@@ -1088,9 +1044,7 @@ document.getElementById('authMessageModal').addEventListener('click', function(e
     if (e.target === this) closeModal();
 });
 
-
-console.log('✅ Auth system initialized with fixed redirects  v5.6.91');
-
+console.log('✅ Auth system initialized with fixed redirects  v5.7.0 (session-only)');
 
 // ============================================
 // DEVICE BACKUP RESTORATION
@@ -1103,7 +1057,6 @@ async function restoreDeviceBackup() {
             return { success: false, message: 'Database not connected' };
         }
 
-        // ✅ FIX: safe fallback if getcurrentUserId isn't defined
         let userId = null;
         try {
             if (typeof getcurrentUserId === 'function') {
