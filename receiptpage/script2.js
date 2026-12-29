@@ -203,301 +203,7 @@ function dismissEngagement() {
     window.location.href = "https://www.myshop.StocksalesApp.store/";
   }, 300);
 }
-async function showReceiptFromData(data) {
-  try {
-    // 🔥 Language must come from businessInfo — set BEFORE applyTranslations()
-    if (businessInfo?.currentLanguage) {
-      currentLanguage = businessInfo.currentLanguage;
-      window.currentLanguage = currentLanguage;
-      updateLanguageDirection(currentLanguage);
-      localStorage.setItem("language", currentLanguage);
-    }
 
-    // 🔥 Apply static labels FIRST
-    applyTranslations();
-
-    setupReceiptModal();
-    const currency = businessInfo?.currency || "XAF";
-
-    const receiptModal = document.getElementById("receiptModal");
-    if (!receiptModal) {
-      console.error("Receipt modal element not found");
-      return;
-    }
-    receiptModal.classList.remove("hidden");
-    window.history.pushState("yourrecipt", window.location.href);
-
-    // ── Business header ──
-    const receiptBusinessLogo = document.getElementById("receiptBusinessLogo");
-    if (receiptBusinessLogo) {
-      const logoUrl = businessInfo?.logo_url || businessInfo?.logoData || "";
-      if (logoUrl) {
-        receiptBusinessLogo.src = logoUrl;
-        receiptBusinessLogo.classList.remove("hidden");
-      } else {
-        receiptBusinessLogo.classList.add("hidden");
-      }
-    }
-
-    safeSetText("receiptBusinessName", businessInfo?.name || translate("yourBusinessName"));
-    safeSetText("receiptBusinessAddress", businessInfo?.address || "");
-    safeSetText("receiptCashierName", data.cashier || data.username || translate("theCashier"));
-
-    const contacts = [];
-    if (businessInfo?.shopNumber) contacts.push(`${translate("tel")}: ${businessInfo.shopNumber}`);
-    if (businessInfo?.phoneNumberTwo) contacts.push(`${translate("tel2")}: ${businessInfo.phoneNumberTwo}`);
-    if (businessInfo?.email) contacts.push(businessInfo.email);
-    if (businessInfo?.Website) contacts.push(businessInfo.Website);
-    safeSetText("receiptBusinessContact", contacts.join(" | "));
-    safeSetText("receiptBusinessSocial", businessInfo?.socialMediaHandles || "");
-    safeSetText("receiptBusinessDetails", businessInfo?.details || "");
-    safeSetText("receiptSaleId", data.receipt_id || data.id || `receipt-${Date.now()}`);
-
-    let displayDate = data.date || data.date_sold || data.created_at;
-    try {
-      if (displayDate) {
-        const d = new Date(displayDate);
-        if (!isNaN(d.getTime())) {
-          displayDate = d.toLocaleDateString("en-GB", {
-            day: "2-digit",
-            month: "2-digit",
-            year: "numeric"
-          });
-        }
-      }
-    } catch (e) {}
-    safeSetText("receiptDate", displayDate);
-
-    // ── Items (parse FIRST so we can use items[0] for the customer fallback) ──
-    let rawItems = data.items;
-    if (typeof rawItems === "string") {
-      try {
-        const parsed = JSON.parse(rawItems);
-        rawItems = Array.isArray(parsed) ? parsed : [];
-      } catch {
-        rawItems = [];
-      }
-    }
-
-    let items = [];
-    if (Array.isArray(rawItems) && rawItems.length > 0) {
-      items = rawItems;
-    } else if (data.product_name || data.productname) {
-      items = [{
-        name: data.product_name || data.productname || data.name || "Product",
-        type: data.type || "product",
-        quantity: data.quantity || 1,
-        price: data.total_amount || data.totalamount || data.price || data.unit_price || 0,
-        taxRate: data.tax_rate || 0,
-        taxAmount: data.tax_amount || 0,
-      }];
-    }
-
-    // ── Customer name + phone (works for every shape) ──
-    const customerName =
-      data.customerName ||
-      data.customer_name ||
-      data.customer?.name ||
-      items[0]?.customerName ||
-      items[0]?.customer_name ||
-      "";
-
-    const customerPhone =
-      data.customer_phone ||
-      data.customerPhone ||
-      items[0]?.customer_phone ||
-      items[0]?.customerPhone ||
-      "";
-
-    const nameEl = document.getElementById("receiptCustomerInfo");
-    if (nameEl) {
-      if (customerName) {
-        nameEl.textContent = `${customerName}`;
-        nameEl.classList.remove("hidden");
-      } else {
-        nameEl.textContent = "";
-        nameEl.classList.add("hidden");
-      }
-    }
-
-    const phoneEl = document.getElementById("receiptCustomerPhoneNumber");
-    if (phoneEl) {
-      if (customerPhone) {
-        phoneEl.textContent = `${translate("customerPhone") || "Phone"}: ${customerPhone}`;
-        phoneEl.classList.remove("hidden");
-      } else {
-        phoneEl.textContent = "";
-        phoneEl.classList.add("hidden");
-      }
-    }
-
-    // ── Render items table ──
-    let subtotal = 0;
-    let taxTotal = 0;
-
-    const tbody = document.getElementById("receiptItemsTableBody");
-    if (tbody) {
-      tbody.innerHTML = "";
-
-      items.forEach((item) => {
-        const total =
-          parseFloat(item.price) ||
-          parseFloat(item.totalPrice) ||
-          parseFloat(item.total_price) ||
-          parseFloat(item.total) ||
-          parseFloat(item.amount) ||
-          0;
-        const qty = parseFloat(item.quantity) || 1;
-        const unit = parseFloat(item.unitPrice) || (qty > 0 ? total / qty : total);
-        const itemTaxRate = parseFloat(item.taxRate ?? item.tax_rate) || 0;
-        const itemTaxAmount = parseFloat(item.taxAmount ?? item.tax_amount) || total * (itemTaxRate / 100);
-
-        subtotal += total;
-        taxTotal += itemTaxAmount;
-
-        const isService = (item.type || "").toLowerCase() === "service";
-        const typeLabel = isService ? translate("service") : translate("product");
-        const typeClass = isService ? "service" : "product";
-
-        const itemName = item.name || item.productName || item.product_name || "Unknown Item";
-
-        const row = document.createElement("tr");
-        row.className = "receipt-item-row";
-        row.innerHTML = `
-          <td class="item-cell">${itemName}</td>
-          <td class="type-cell"><span class="receipt-type-badge ${typeClass}">${typeLabel}</span></td>
-          <td class="qty-cell">${qty}</td>
-          <td class="unit-cell">${formatCurrency(unit, currency)}</td>
-          <td class="subtotal-cell">${formatCurrency(total, currency)}</td>
-        `;
-        tbody.appendChild(row);
-      });
-
-      const remaining = Math.max(0, 13 - items.length);
-      for (let i = 0; i < remaining; i++) {
-        const tr = document.createElement("tr");
-        tr.className = "empty-row";
-        tr.innerHTML = `<td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td>`;
-        tbody.appendChild(tr);
-      }
-
-      safeSetText("receiptSubtotal", formatCurrency(subtotal, currency));
-      safeSetText("receiptTax", formatCurrency(taxTotal, currency));
-      safeSetText("receiptTotalAmount", formatCurrency(subtotal + taxTotal, currency));
-    }
-
-    // ── Payment summary ──
-    const grandTotal = subtotal + taxTotal;
-    let advancePayment = parseFloat(data.advance_payment || data.advancePaymentAmount || 0);
-    let amountPaid = parseFloat(data.amount_paid || data.amountPaid || grandTotal);
-    let balanceDue = parseFloat(data.balance_due || data.balanceDue || 0);
-    if (balanceDue === 0 && amountPaid < grandTotal) balanceDue = grandTotal - amountPaid;
-
-    safeSetText("receiptAdvanceValue", formatCurrency(advancePayment, currency));
-    safeSetText("receiptAmountPaidValue", formatCurrency(amountPaid, currency));
-    safeSetText("receiptBalanceValue", formatCurrency(balanceDue, currency));
-
-    const payEl = document.getElementById("receiptPaymentTypeDisplay");
-    if (payEl) {
-      payEl.textContent = data.payment_type || data.paymentTypeDisplay || "Cash";
-      payEl.classList.remove("hidden");
-    }
-
-    const payEl25 = document.getElementById("receiptPaymentTypeInput");
-    if (payEl25) {
-      payEl25.textContent = data.mobile_money_type || data.hybrid_breakdown || "Cash";
-      payEl25.classList.remove("hidden");
-    }
-    // ── Guarantee ──
-    const guaranteeSection = document.getElementById("receiptGuaranteeSection");
-    if (guaranteeSection && businessInfo) {
-      const unit = businessInfo.warrantyUnit || "days";
-      const duration = businessInfo.warrantyDuration || 0;
-
-      if (unit === "none" || duration === 0) {
-        guaranteeSection.classList.add("hidden");
-      } else {
-        guaranteeSection.classList.remove("hidden");
-        const period = `${duration} ${translate(unit)}`;
-        const defaultText = translate("defaultGuaranteeText") || "Valid for ${warrantyPeriod}";
-        const text = businessInfo.warrantyText?.trim() || defaultText.replace("${warrantyPeriod}", period);
-
-        let saleDate = new Date();
-        try {
-          if (data.date || data.date_sold || data.created_at) {
-            saleDate = new Date(data.date || data.date_sold || data.created_at);
-          }
-        } catch (e) {}
-
-        const expires = new Date(saleDate);
-        if (unit === "days") expires.setDate(expires.getDate() + duration);
-        else if (unit === "weeks") expires.setDate(expires.getDate() + duration * 7);
-        else if (unit === "months") expires.setMonth(expires.getMonth() + duration);
-        else if (unit === "years") expires.setFullYear(expires.getFullYear() + duration);
-
-        guaranteeSection.innerHTML = `
-          <p class="font-bold text-black">${translate("guarantee")}:</p>
-          <p class="font-semibold text-black">${text}</p>
-          <p class="mt-1 text-red-600">${translate("validUntil")}:
-            <span>${expires.toLocaleDateString()}</span>
-          </p>
-        `;
-      }
-    }
-
-    // ── QR ──
-    try {
-      if (typeof QRious !== "undefined") {
-        const qrImg = document.getElementById("receiptQRCode");
-        if (qrImg) {
-          const receiptId = data.receipt_id || data.id || "NEW-RCPT";
-          const viewUrl = `https://invent.suctech.store/api/receipt?receipt=${encodeURIComponent(receiptId)}`;
-          const qr = new QRious({ value: viewUrl, size: 400, level: "M" });
-          qrImg.src = qr.toDataURL();
-          qrImg.classList.remove("hidden");
-          qrImg.style.cursor = "pointer";
-          qrImg.title = "Scan to view receipt or click to copy link";
-          qrImg.onclick = () => {
-            navigator.clipboard.writeText(viewUrl).then(() => {
-              showMessageModal(translate("receiptLinkCopied"), "success");
-            });
-          };
-        }
-      }
-    } catch (e) {
-      console.warn("QR generation failed:", e);
-    }
-
-    // ── Share ──
-    const shareBtn = document.getElementById("shareReceiptBtn");
-    if (shareBtn) {
-      shareBtn.onclick = function () {
-        const receiptId = data.receipt_id || data.id || "NEW-RCPT";
-        const bizId = data.business_id || currentBusinessId || "unknown";
-        const viewUrl = `https://invent.suctech.store/api/receipt?receipt=${encodeURIComponent(receiptId)}}`;
-        if (navigator.share) {
-          navigator.share({ title: "Receipt", text: "View your receipt", url: viewUrl }).catch(() => {});
-        } else {
-          navigator.clipboard.writeText(viewUrl).then(() => {
-            showMessageModal(translate("receiptLinkShared"), "success");
-          }).catch(() => {
-            showMessageModal(translate("receiptLinkCopyFailed"), "error");
-          });
-        }
-      };
-    }
-
-    // ── Festive badge (server-driven) ──
-    loadFestiveBadgeOnReceipt();
-
-    // Re-apply translations to catch any labels injected after render
-    applyTranslations();
-
-  } catch (error) {
-    console.error("❌ Error showing receipt:", error);
-    showMessageModal(translate("receiptLoadError"), "error");
-  }
-}
 // ============================================
 // SETUP BUTTONS (print / PDF)
 // ============================================
@@ -628,12 +334,270 @@ function setupReceiptModal() {
 }
 
 // ============================================
+// SHOW RECEIPT FROM DATA (pure — no DB fetch)
+// ============================================
+async function showReceiptFromData(data) {
+  try {
+    // 🔥 Language must come from businessInfo — set BEFORE applyTranslations()
+    if (businessInfo?.currentLanguage) {
+      currentLanguage = businessInfo.currentLanguage;
+      window.currentLanguage = currentLanguage;
+      updateLanguageDirection(currentLanguage);
+      localStorage.setItem("language", currentLanguage);
+    }
+
+    // 🔥 Apply static labels FIRST
+    applyTranslations();
+
+    setupReceiptModal();
+    const currency = businessInfo?.currency || "XAF";
+
+    const receiptModal = document.getElementById("receiptModal");
+    if (!receiptModal) {
+      console.error("Receipt modal element not found");
+      return;
+    }
+    receiptModal.classList.remove("hidden");
+    window.history.pushState("yourrecipt", window.location.href);
+
+    // ── Business header ──
+    const receiptBusinessLogo = document.getElementById("receiptBusinessLogo");
+    if (receiptBusinessLogo) {
+      const logoUrl = businessInfo?.logo_url || businessInfo?.logoData || "";
+      if (logoUrl) {
+        receiptBusinessLogo.src = logoUrl;
+        receiptBusinessLogo.classList.remove("hidden");
+      } else {
+        receiptBusinessLogo.classList.add("hidden");
+      }
+    }
+
+    safeSetText("receiptBusinessName", businessInfo?.name || translate("yourBusinessName"));
+    safeSetText("receiptBusinessAddress", businessInfo?.address || "");
+    safeSetText("receiptCashierName", data.cashier || data.username || translate("theCashier"));
+
+    const contacts = [];
+    if (businessInfo?.shopNumber) contacts.push(`${translate("tel")}: ${businessInfo.shopNumber}`);
+    if (businessInfo?.phoneNumberTwo) contacts.push(`${translate("tel2")}: ${businessInfo.phoneNumberTwo}`);
+    if (businessInfo?.email) contacts.push(businessInfo.email);
+    if (businessInfo?.Website) contacts.push(businessInfo.Website);
+    safeSetText("receiptBusinessContact", contacts.join(" | "));
+    safeSetText("receiptBusinessSocial", businessInfo?.socialMediaHandles || "");
+    safeSetText("receiptBusinessDetails", businessInfo?.details || "");
+    safeSetText("receiptSaleId", data.receipt_id || data.id || `receipt-${Date.now()}`);
+
+    let displayDate = data.date || data.date_sold || data.created_at;
+    try {
+      if (displayDate) {
+        const d = new Date(displayDate);
+        if (!isNaN(d.getTime())) displayDate = d.toLocaleDateString();
+      }
+    } catch (e) {}
+    safeSetText("receiptDate", displayDate);
+
+    // ── Customer phone ──
+    const phoneEl = document.getElementById("receiptCustomerPhoneNumber");
+    if (phoneEl) {
+      const phone = data.customer_phone || data.customerPhone || "";
+      if (phone) {
+        phoneEl.textContent = `${translate("customerPhone")}: ${phone}`;
+        phoneEl.classList.remove("hidden");
+      } else {
+        phoneEl.classList.add("hidden");
+      }
+    }
+
+    // ── Items ──
+    let subtotal = 0;
+    let taxTotal = 0;
+    let items = [];
+
+    if (Array.isArray(data.items)) items = data.items;
+    else if (data.product_name || data.productname) {
+      items = [{
+        name: data.product_name || data.productname || data.name || "Product",
+        type: data.type || "product",
+        quantity: data.quantity || 1,
+        price: data.total_amount || data.totalamount || data.price || data.unit_price || 0,
+        taxRate: data.tax_rate || 0,
+        taxAmount: data.tax_amount || 0,
+      }];
+    }
+
+    const tbody = document.getElementById("receiptItemsTableBody");
+    if (tbody) {
+      tbody.innerHTML = "";
+
+      items.forEach((item) => {
+        const total = parseFloat(item.price) || parseFloat(item.total) || parseFloat(item.amount) || 0;
+        const qty = parseFloat(item.quantity) || 1;
+        const unit = qty > 0 ? total / qty : total;
+        const itemTaxRate = parseFloat(item.taxRate) || 0;
+        const itemTaxAmount = parseFloat(item.taxAmount) || total * (itemTaxRate / 100);
+
+        subtotal += total;
+        taxTotal += itemTaxAmount;
+
+        const isService = (item.type || "").toLowerCase() === "service";
+        const typeLabel = isService ? translate("service") : translate("product");
+        const typeClass = isService ? "service" : "product";
+
+        const row = document.createElement("tr");
+        row.className = "receipt-item-row";
+        row.innerHTML = `
+          <td class="item-cell">${item.name || item.productName || "Unknown Item"}</td>
+          <td class="type-cell"><span class="receipt-type-badge ${typeClass}">${typeLabel}</span></td>
+          <td class="qty-cell">${qty}</td>
+          <td class="unit-cell">${formatCurrency(unit, currency)}</td>
+          <td class="subtotal-cell">${formatCurrency(total, currency)}</td>
+        `;
+        tbody.appendChild(row);
+      });
+
+      const remaining = Math.max(0, 13 - items.length);
+      for (let i = 0; i < remaining; i++) {
+        const tr = document.createElement("tr");
+        tr.className = "empty-row";
+        tr.innerHTML = `<td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td>`;
+        tbody.appendChild(tr);
+      }
+
+      safeSetText("receiptSubtotal", formatCurrency(subtotal, currency));
+      safeSetText("receiptTax", formatCurrency(taxTotal, currency));
+      safeSetText("receiptTotalAmount", formatCurrency(subtotal + taxTotal, currency));
+    }
+
+    // ── Payment summary ──
+    const grandTotal = subtotal + taxTotal;
+    let advancePayment = parseFloat(data.advance_payment || data.advancePaymentAmount || 0);
+    let amountPaid = parseFloat(data.amount_paid || data.amountPaid || grandTotal);
+    let balanceDue = parseFloat(data.balance_due || data.balanceDue || 0);
+    if (balanceDue === 0 && amountPaid < grandTotal) balanceDue = grandTotal - amountPaid;
+
+    safeSetText("receiptAdvanceValue", formatCurrency(advancePayment, currency));
+    safeSetText("receiptAmountPaidValue", formatCurrency(amountPaid, currency));
+    safeSetText("receiptBalanceValue", formatCurrency(balanceDue, currency));
+
+    const payEl = document.getElementById("receiptPaymentTypeDisplay");
+    if (payEl) {
+      payEl.textContent = data.payment_type || data.paymentTypeDisplay || "Cash";
+      payEl.classList.remove("hidden");
+    }
+
+    // ── Customer name ──
+    const customerDiv = document.getElementById("receiptCustomerInfo");
+    const customerName = data.customer_name || data.customerName || "";
+    if (customerDiv) {
+      if (customerName && customerName !== "Tapez le nom du client") {
+        customerDiv.textContent = `${translate("customer")}: ${customerName}`;
+        customerDiv.classList.remove("hidden");
+      } else {
+        customerDiv.classList.add("hidden");
+      }
+    }
+
+    // ── Guarantee ──
+    const guaranteeSection = document.getElementById("receiptGuaranteeSection");
+    if (guaranteeSection && businessInfo) {
+      const unit = businessInfo.warrantyUnit || "days";
+      const duration = businessInfo.warrantyDuration || 0;
+
+      if (unit === "none" || duration === 0) {
+        guaranteeSection.classList.add("hidden");
+      } else {
+        guaranteeSection.classList.remove("hidden");
+        const period = `${duration} ${translate(unit)}`;
+        const defaultText = translate("defaultGuaranteeText") || "Valid for ${warrantyPeriod}";
+        const text = businessInfo.warrantyText?.trim() || defaultText.replace("${warrantyPeriod}", period);
+
+        let saleDate = new Date();
+        try {
+          if (data.date || data.date_sold || data.created_at) {
+            saleDate = new Date(data.date || data.date_sold || data.created_at);
+          }
+        } catch (e) {}
+
+        const expires = new Date(saleDate);
+        if (unit === "days") expires.setDate(expires.getDate() + duration);
+        else if (unit === "weeks") expires.setDate(expires.getDate() + duration * 7);
+        else if (unit === "months") expires.setMonth(expires.getMonth() + duration);
+        else if (unit === "years") expires.setFullYear(expires.getFullYear() + duration);
+
+        guaranteeSection.innerHTML = `
+          <p class="font-bold text-black">${translate("guarantee")}:</p>
+          <p class="font-semibold text-black">${text}</p>
+          <p class="mt-1 text-red-600">${translate("validUntil")}:
+            <span>${expires.toLocaleDateString()}</span>
+          </p>
+        `;
+      }
+    }
+
+    // ── QR ──
+    try {
+      if (typeof QRious !== "undefined") {
+        const qrImg = document.getElementById("receiptQRCode");
+        if (qrImg) {
+          const receiptId = data.receipt_id || data.id || "NEW-RCPT";
+          const bizId = data.business_id || currentBusinessId || "unknown";
+          const baseUrl = window.location.origin + window.location.pathname;
+          const public_token = new URLSearchParams(window.location.search).get("token");
+          const viewUrl = `${baseUrl}?receipt=${encodeURIComponent(receiptId)}&token=${encodeURIComponent(public_token || "")}`;
+          const qr = new QRious({ value: viewUrl, size: 400, level: "M" });
+          qrImg.src = qr.toDataURL();
+          qrImg.classList.remove("hidden");
+          qrImg.style.cursor = "pointer";
+          qrImg.title = "Scan to view receipt or click to copy link";
+          qrImg.onclick = () => {
+            navigator.clipboard.writeText(viewUrl).then(() => {
+              showMessageModal(translate("receiptLinkCopied"), "success");
+            });
+          };
+        }
+      }
+    } catch (e) {
+      console.warn("QR generation failed:", e);
+    }
+
+    // ── Share ──
+    const shareBtn = document.getElementById("shareReceiptBtn");
+    if (shareBtn) {
+      shareBtn.onclick = function () {
+        const receiptId = data.receipt_id || data.id || "NEW-RCPT";
+        const bizId = data.business_id || currentBusinessId || "unknown";
+        const viewUrl = `${window.location.origin}/api/receipt?receipt=${encodeURIComponent(receiptId)}&token=${encodeURIComponent(public_token || "")}`;
+        if (navigator.share) {
+          navigator.share({ title: "Receipt", text: "View your receipt", url: viewUrl }).catch(() => {});
+        } else {
+          navigator.clipboard.writeText(viewUrl).then(() => {
+            showMessageModal(translate("receiptLinkShared"), "success");
+          }).catch(() => {
+            showMessageModal(translate("receiptLinkCopyFailed"), "error");
+          });
+        }
+      };
+    }
+
+    // ── Festive badge (server-driven) ──
+    loadFestiveBadgeOnReceipt();
+
+    // Re-apply translations to catch any labels injected after render
+    applyTranslations();
+
+  } catch (error) {
+    console.error("❌ Error showing receipt:", error);
+    showMessageModal(translate("receiptLoadError"), "error");
+  }
+}
+
+// ============================================
 // MAIN LOADER
 // ============================================
 async function loadReceipt() {
   const params = new URLSearchParams(window.location.search);
   const receiptId = params.get("receipt");
   const businessId = params.get("bid");
+  const publicToken = params.get("token"); // 🚨 NEW: Read the token
 
   if (!receiptId) {
     showNotFound();
@@ -643,36 +607,40 @@ async function loadReceipt() {
   document.getElementById("loadingState").classList.remove("hidden");
   document.getElementById("receiptContent").classList.add("hidden");
   document.getElementById("notFoundState").classList.add("hidden");
-  window.startReceiptInstallLoading?.();
 
   try {
-    console.log("🔍 Fetching via Edge Function:", receiptId);
-    const result = await callGetReceipt(receiptId, businessId || null);
+    // 🚨 Pass the token to the Edge Function
+    const response = await fetch(GET_RECEIPT_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      },
+      body: JSON.stringify({ 
+        receiptId, 
+        businessId: businessId || null,
+        token: publicToken || null 
+      }),
+    });
 
-    if (result.success && result.data?.success) {
-      const { data, businessInfo: edgeBiz } = result.data;
+    const result = await response.json();
 
-      // 🔥 businessInfo comes from Edge Function ONLY — no second DB call
+    if (response.ok && result.success) {
+      const { data, businessInfo: edgeBiz } = result;
       if (edgeBiz) {
         businessInfo = edgeBiz;
         currentBusinessId = edgeBiz.id || businessId;
-        console.log("✅ businessInfo from Edge Function:", businessInfo.name, "| lang:", businessInfo.currentLanguage);
       } else {
-        console.warn("⚠️ Edge Function returned no businessInfo — receipt may render without branding");
         businessInfo = null;
       }
-
       receiptData = data;
       await showReceiptFromData(data);
-
       document.getElementById("loadingState").classList.add("hidden");
       document.getElementById("receiptContent").classList.remove("hidden");
-      window.updateReceiptInstallProgress?.(100);
       window.dispatchEvent(new Event("receiptloaded"));
       return;
     }
 
-    console.log("❌ Receipt not found");
     showNotFound();
   } catch (error) {
     console.error("❌ Load error:", error);
