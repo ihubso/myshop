@@ -1,18 +1,18 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 Deno.serve(async (req)=>{
   try {
-    // 1. Read the raw body first (prevents the "Unexpected end of JSON" crash!)
+    // 1. Read the raw body (needed for signature verification)
     const rawBody = await req.text();
     if (!rawBody) {
       return new Response(JSON.stringify({
-        error: 'Empty body (likely a browser test)'
+        error: 'Empty body'
       }), {
         status: 400
       });
     }
     const signature = req.headers.get('x-paystack-signature');
     const secret = Deno.env.get('PAYSTACK_SECRET_KEY') ?? '';
-    // 2. THE WAX SEAL: Validate Paystack Signature (Enterprise Security!)
+    // 2. Verify signature
     if (signature && secret) {
       const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {
         name: "HMAC",
@@ -23,7 +23,7 @@ Deno.serve(async (req)=>{
       const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody));
       const hash = Array.from(new Uint8Array(sig)).map((b)=>b.toString(16).padStart(2, '0')).join('');
       if (hash !== signature) {
-        console.error("❌ Invalid Paystack Signature! Hacker or wrong secret key.");
+        console.error("❌ Invalid Paystack signature");
         return new Response(JSON.stringify({
           error: 'Invalid signature'
         }), {
@@ -31,12 +31,11 @@ Deno.serve(async (req)=>{
         });
       }
     }
-    // 3. Parse the payload safely
+    // 3. Parse
     const payload = JSON.parse(rawBody);
     const event = payload.event;
     const data = payload.data;
-    console.log("🕵️ PAYSTACK EVENT RECEIVED:", event);
-    // Handle Paystack test pings safely without crashing
+    console.log("🕵️ PAYSTACK EVENT:", event);
     if (event === 'ping' || !event) {
       return new Response(JSON.stringify({
         success: true,
@@ -45,7 +44,6 @@ Deno.serve(async (req)=>{
         status: 200
       });
     }
-    // 4. Only process successful charges
     if (event !== 'charge.success') {
       return new Response(JSON.stringify({
         message: 'Ignored non-success event'
@@ -53,67 +51,95 @@ Deno.serve(async (req)=>{
         status: 200
       });
     }
-    // 5. Extract the metadata we passed from the frontend
-    const metadata = data.metadata || {};
-    const email = data.customer?.email || metadata.email;
-    const plan = metadata.plan;
-    const interval = metadata.interval;
-    const businessId = metadata.business_id;
+    // 4. Look up the payment_intent by reference — trusted source
     const reference = data.reference;
-    const amount = data.amount; // Paystack sends amount in kobo/cents
-    if (!email || !plan || !businessId) {
-      console.error("❌ Missing metadata in payload:", {
-        email,
-        plan,
-        businessId
+    const email = data.customer?.email;
+    const supabaseAdmin = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
+    const { data: intent, error: intentErr } = await supabaseAdmin.from('payment_intents').select('id, business_id, user_id, plan, interval, amount, status').eq('reference', reference).maybeSingle();
+    if (intentErr || !intent) {
+      console.error('❌ Payment intent not found:', reference);
+      return new Response(JSON.stringify({
+        error: 'Payment intent not found'
+      }), {
+        status: 404
+      });
+    }
+    // 🔒 Idempotent
+    if (intent.status === 'completed') {
+      return new Response(JSON.stringify({
+        success: true,
+        alreadyCompleted: true
+      }), {
+        status: 200
+      });
+    }
+    // 🔒 Amount verification
+    const verifiedAmount = Number(data.amount || 0);
+    const expectedAmount = Math.round(Number(intent.amount) * 100);
+    if (verifiedAmount !== expectedAmount) {
+      console.error('❌ Amount mismatch:', {
+        expected: expectedAmount,
+        got: verifiedAmount
       });
       return new Response(JSON.stringify({
-        error: 'Missing required metadata'
+        error: 'Amount mismatch'
       }), {
         status: 400
       });
     }
-    // 6. Connect to Supabase as Admin
-    const supabaseAdmin = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
-    // 🛡️ DEVICE LIMIT LOGIC
-    let maxDevices = 1; // Default to Starter
-    if (plan === 'professional') maxDevices = 3;
-    if (plan === 'enterprise') maxDevices = 5;
-    // 7. Calculate Expiration Date
+    // 5. Device limit by plan
+    let maxDevices = 1;
+    if (intent.plan === 'professional') maxDevices = 3;
+    if (intent.plan === 'enterprise') maxDevices = 5;
+    // 6. Calculate expiry
     const expiryDate = new Date();
-    if (interval === 'yearly') expiryDate.setFullYear(expiryDate.getFullYear() + 1);
+    if (intent.interval === 'yearly') expiryDate.setFullYear(expiryDate.getFullYear() + 1);
     else expiryDate.setMonth(expiryDate.getMonth() + 1);
-    // 8. ACTIVATE THE LICENSE
+    // 7. Activate the license
     const { error: updateError } = await supabaseAdmin.from('business_info').update({
       license_status: 'active',
-      license_plan: plan,
+      license_plan: intent.plan,
       max_devices: maxDevices,
       license_expires_at: expiryDate.toISOString(),
       license_activated_at: new Date().toISOString()
-    }).eq('id', businessId);
-    if (updateError) console.error("❌ DB Update Error:", updateError);
-    // 9. Save Transaction Record
-    const { data: userData } = await supabaseAdmin.from('users').select('id').eq('email', email).maybeSingle();
+    }).eq('id', intent.business_id);
+    if (updateError) {
+      console.error("❌ DB update error:", updateError);
+      return new Response(JSON.stringify({
+        error: 'DB update failed'
+      }), {
+        status: 500
+      });
+    }
+    // 8. Mark intent as completed
+    await supabaseAdmin.from('payment_intents').update({
+      status: 'completed',
+      completed_at: new Date().toISOString()
+    }).eq('id', intent.id);
+    // 9. Save transaction record
     await supabaseAdmin.from('transactions').insert({
-      user_id: userData?.id || null,
-      business_id: businessId,
+      user_id: intent.user_id,
+      business_id: intent.business_id,
       reference: reference,
-      plan: plan,
-      amount: amount / 100,
-      interval: interval,
+      plan: intent.plan,
+      amount: intent.amount,
+      interval: intent.interval,
       status: 'completed',
       payment_method: 'paystack_subscription',
       is_subscription: true,
       created_at: new Date().toISOString()
     });
-    console.log("✅ SUCCESS! Paystack License activated for:", email);
+    console.log("✅ Paystack license activated:", {
+      business_id: intent.business_id,
+      plan: intent.plan
+    });
     return new Response(JSON.stringify({
       success: true
     }), {
       status: 200
     });
   } catch (error) {
-    console.error("💥 SERVER CRASH:", error);
+    console.error("💥 WEBHOOK CRASH:", error);
     return new Response(JSON.stringify({
       error: error.message
     }), {

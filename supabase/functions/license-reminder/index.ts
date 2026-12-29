@@ -496,7 +496,7 @@ function generateEmailHTML(data) {
   const template = planTemplates[data.plan] || planTemplates.starter;
   const statusColor = data.isExpired ? '#e53935' : '#FF9800';
   // Build the activation link
-  const baseUrl = Deno.env.get("APP_ORIGIN") || "https://myshop.stocksalesapp.store";
+  const baseUrl = Deno.env.get("APP_ORIGIN") || "https://invent.suctech.store";
   const activationUrl = `${baseUrl}/pricing/?lang=${data.language}&user=admin&role=administrator&business=shop&id=${data.businessId}&name=${encodeURIComponent(data.businessName)}&userid=${data.businessId}&wlecom`;
   let bodyText = data.isExpired ? t.expired_body.replace('{plan}', planName).replace('{date}', new Date(data.expiresAt).toLocaleDateString()) : t.expiring_soon_body.replace('{plan}', planName).replace('{days}', String(data.daysLeft || 0)).replace('{date}', new Date(data.expiresAt).toLocaleDateString());
   // Logo HTML
@@ -597,13 +597,13 @@ function generateEmailHTML(data) {
       Agence E - Passeport, face à SNEDAI, Terminus 82<br>
       Angré Djibi, Cocody, Abidjan, Côte d'Ivoire<br><br>
 
-      <a href="https://myshop.stocksalesapp.store/unsubscribe/?email={{email}}" style="color:#2563eb;text-decoration:underline;font-weight:600;">
+      <a href="https://invent.suctech.store/unsubscribe.html?email={{email}}" style="color:#2563eb;text-decoration:underline;font-weight:600;">
         Unsubscribe
       </a>
       &nbsp;·&nbsp;
-      <a href="https://myshop.stocksalesapp.store/privacy/" style="color:#2563eb;text-decoration:underline;">Privacy Policy</a>
+      <a href="https://invent.suctech.store/privacy/" style="color:#2563eb;text-decoration:underline;">Privacy Policy</a>
       &nbsp;·&nbsp;
-      <a href="https://myshop.stocksalesapp.store/terms/" style="color:#2563eb;text-decoration:underline;">Terms of Service</a>
+      <a href="https://invent.suctech.store/terms/" style="color:#2563eb;text-decoration:underline;">Terms of Service</a>
 
       <div style="margin-top:12px;font-size:11px;color:#94a3b8;">
         © 2026 StocksalesApp. All rights reserved.
@@ -626,6 +626,21 @@ serve(async (req)=>{
       headers: corsHeaders
     });
   }
+  const cronSecret = Deno.env.get("CRON_SECRET");
+  const requestSecret = req.headers.get("x-cron-secret");
+  if (!cronSecret || requestSecret !== cronSecret) {
+    return new Response(JSON.stringify({
+      success: false,
+      error: "Unauthorized cron request"
+    }), {
+      status: 401,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json"
+      }
+    });
+  }
+  // 3. Rest of the logic (unchanged)
   try {
     console.log("🚀 Starting License Expiry Checker...");
     const supabase = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");

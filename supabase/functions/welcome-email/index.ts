@@ -212,13 +212,13 @@ serve(async (req)=>{
       Agence E - Passeport, face à SNEDAI, Terminus 82<br>
       Angré Djibi, Cocody, Abidjan, Côte d'Ivoire<br><br>
 
-      <a href="https://myshop.stocksalesapp.store/unsubscribe/?email={{email}}" style="color:#2563eb;text-decoration:underline;font-weight:600;">
+      <a href="https://invent.suctech.store/unsubscribe.html?email={{email}}" style="color:#2563eb;text-decoration:underline;font-weight:600;">
         Unsubscribe
       </a>
       &nbsp;·&nbsp;
-      <a href="https://myshop.stocksalesapp.store/privacy/" style="color:#2563eb;text-decoration:underline;">Privacy Policy</a>
+      <a href="https://invent.suctech.store/privacy/" style="color:#2563eb;text-decoration:underline;">Privacy Policy</a>
       &nbsp;·&nbsp;
-      <a href="https://myshop.stocksalesapp.store/terms/" style="color:#2563eb;text-decoration:underline;">Terms of Service</a>
+      <a href="https://invent.suctech.store/terms/" style="color:#2563eb;text-decoration:underline;">Terms of Service</a>
 
       <div style="margin-top:12px;font-size:11px;color:#94a3b8;">
         © 2026 StocksalesApp. All rights reserved.

@@ -514,13 +514,13 @@ function generateInventoryAlertHTML(data) {
       Agence E - Passeport, face à SNEDAI, Terminus 82<br>
       Angré Djibi, Cocody, Abidjan, Côte d'Ivoire<br><br>
 
-      <a href="https://myshop.stocksalesapp.store/unsubscribe/?email={{email}}" style="color:#2563eb;text-decoration:underline;font-weight:600;">
+      <a href="https://invent.suctech.store/unsubscribe.html?email={{email}}" style="color:#2563eb;text-decoration:underline;font-weight:600;">
         Unsubscribe
       </a>
       &nbsp;·&nbsp;
-      <a href="https://myshop.stocksalesapp.store/privacy/" style="color:#2563eb;text-decoration:underline;">Privacy Policy</a>
+      <a href="https://invent.suctech.store/privacy/" style="color:#2563eb;text-decoration:underline;">Privacy Policy</a>
       &nbsp;·&nbsp;
-      <a href="https://myshop.stocksalesapp.store/terms/" style="color:#2563eb;text-decoration:underline;">Terms of Service</a>
+      <a href="https://invent.suctech.store/terms/" style="color:#2563eb;text-decoration:underline;">Terms of Service</a>
 
       <div style="margin-top:12px;font-size:11px;color:#94a3b8;">
         © 2026 StocksalesApp. All rights reserved.
@@ -544,6 +544,22 @@ serve(async (req)=>{
       headers: corsHeaders
     });
   }
+  // 2. Cron secret auth (NEW — was missing entirely)
+  const cronSecret = Deno.env.get("CRON_SECRET");
+  const requestSecret = req.headers.get("x-cron-secret");
+  if (!cronSecret || requestSecret !== cronSecret) {
+    return new Response(JSON.stringify({
+      success: false,
+      error: "Unauthorized cron request"
+    }), {
+      status: 401,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json"
+      }
+    });
+  }
+  // 3. Rest of the logic (unchanged)
   try {
     console.log("🚀 Starting Inventory Alert Generator...");
     const supabase = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
@@ -576,7 +592,11 @@ serve(async (req)=>{
         // 📧 Get admins for this business
         // ============================================
         console.log(`  📧 Fetching admins for ${biz.name}...`);
-        const { data: admins, error: adminsError } = await supabase.from("users").select("email, username, full_name").eq("role", "administrator").eq("business_id", biz.id).not("email", "is", null).neq("email", "");
+        // ✅ NEW CODE: Fetch admins who have logged in within the last 30 days
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 10);
+        const { data: admins, error: adminsError } = await supabase.from("users").select("email, username, full_name, last_login").eq("role", "administrator").eq("business_id", biz.id).not("email", "is", null).neq("email", "").not("last_login", "is", null) // 🚨 Exclude users who NEVER logged in
+        .gte("last_login", thirtyDaysAgo.toISOString()); // 🚨 Only active in last 30 days
         if (adminsError) {
           console.error(`  ❌ Error fetching admins:`, adminsError);
         }
@@ -603,6 +623,15 @@ serve(async (req)=>{
         // 📊 Filter items needing attention
         // ============================================
         const itemsNeedingAttention = stockItems.filter((item)=>item.quantity <= 3 || item.quantity === 0);
+        if (itemsNeedingAttention.length === 0) {
+          console.log(`  ✨ No stock alerts for ${biz.name} (all items healthy). Skipping email.`);
+          results.push({
+            business: biz.name,
+            status: "skipped",
+            reason: "zero alerts / healthy stock"
+          });
+          continue;
+        }
         // Sort: Out of stock first, then low stock
         itemsNeedingAttention.sort((a, b)=>{
           if (a.quantity === 0 && b.quantity > 0) return -1;

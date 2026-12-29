@@ -6,7 +6,7 @@ const corsHeaders = {
 };
 const BRAND_NAME = "StocksalesApp";
 const SUPPORT_EMAIL = "support@stocksalesapp.store";
-const APP_URL = "https://myshop.stocksalesapp.store";
+const APP_URL = "https://invent.suctech.store";
 const CODE_TTL_MIN = 10;
 const MAX_PER_EMAIL_PER_HOUR = 5;
 // Purposes where the email MUST NOT already exist (create-account flows)
@@ -253,7 +253,7 @@ serve(async (req)=>{
           <strong style="color:#0f2942;font-weight:600;display:block;margin-bottom:6px;font-size:13px;">${BRAND_NAME} Compliance Department</strong>
           <p style="margin:0 0 12px 0;font-size:12px;line-height:1.6;color:#64748b;">Agence E - Passeport, face à SNEDAI, Terminus 82<br>Angré Djibi, Cocody, Abidjan, Côte d'Ivoire</p>
           <p style="margin:0 0 16px 0;font-size:12px;line-height:1.8;">
-            <a href="${APP_URL}/unsubscribe/?email=${safeEmail}" style="color:#2563eb;text-decoration:underline;font-weight:600;">Unsubscribe</a>
+            <a href="${APP_URL}/unsubscribe.html?email=${safeEmail}" style="color:#2563eb;text-decoration:underline;font-weight:600;">Unsubscribe</a>
             <span style="color:#cbd5e1;">&nbsp;·&nbsp;</span>
             <a href="${APP_URL}/privacy/" style="color:#2563eb;text-decoration:underline;">Privacy Policy</a>
             <span style="color:#cbd5e1;">&nbsp;·&nbsp;</span>
@@ -265,7 +265,7 @@ serve(async (req)=>{
     </td></tr>
   </table>
 </body></html>`;
-    const emailText = `${BRAND_NAME} — ${copy.subject}\n\n` + `Hi ${greetingName},\n\n` + `${copy.textLead}\n\n` + `    ${code}\n\n` + `This code expires in ${CODE_TTL_MIN} minutes.\n\n` + `──────────────────────────────\n` + `${BRAND_NAME} Compliance Department\n` + `Agence E - Passeport, face à SNEDAI, Terminus 82\n` + `Angré Djibi, Cocody, Abidjan, Côte d'Ivoire\n\n` + `Unsubscribe:    ${APP_URL}/unsubscribe/?email=${safeEmail}\n` + `Privacy Policy: ${APP_URL}/privacy/\n` + `Terms:          ${APP_URL}/terms/\n\n` + `© ${year} ${BRAND_NAME}. All rights reserved.\n`;
+    const emailText = `${BRAND_NAME} — ${copy.subject}\n\n` + `Hi ${greetingName},\n\n` + `${copy.textLead}\n\n` + `    ${code}\n\n` + `This code expires in ${CODE_TTL_MIN} minutes.\n\n` + `──────────────────────────────\n` + `${BRAND_NAME} Compliance Department\n` + `Agence E - Passeport, face à SNEDAI, Terminus 82\n` + `Angré Djibi, Cocody, Abidjan, Côte d'Ivoire\n\n` + `Unsubscribe:    ${APP_URL}/unsubscribe.html?email=${safeEmail}\n` + `Privacy Policy: ${APP_URL}/privacy/\n` + `Terms:          ${APP_URL}/terms/\n\n` + `© ${year} ${BRAND_NAME}. All rights reserved.\n`;
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
@@ -281,7 +281,7 @@ serve(async (req)=>{
         html: emailHtml,
         text: emailText,
         headers: {
-          "List-Unsubscribe": `<${APP_URL}/unsubscribe/?email=${safeEmail}>`,
+          "List-Unsubscribe": `<${APP_URL}/unsubscribe.html?email=${safeEmail}>`,
           "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"
         }
       })

@@ -2,7 +2,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2';
 import bcrypt from 'npm:bcryptjs@2.4.3';
 // ── CORS: origin allowlist ──────────────────────────────────────────────
 const ALLOWED_ORIGINS = new Set([
-  'https://myshop.stocksalesapp.store',
+  'https://invent.suctech.store',
   'https://stocksalesapp.store',
   'https://www.stocksalesapp.store',
   'http://localhost:5500',

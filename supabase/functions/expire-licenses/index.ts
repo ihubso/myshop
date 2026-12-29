@@ -5,9 +5,25 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type"
 };
 serve(async (req)=>{
+  // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", {
       headers: corsHeaders
+    });
+  }
+  // Auth check (now reachable!)
+  const cronSecret = Deno.env.get("CRON_SECRET");
+  const requestSecret = req.headers.get("x-cron-secret");
+  if (!cronSecret || requestSecret !== cronSecret) {
+    return new Response(JSON.stringify({
+      success: false,
+      error: "Unauthorized cron request"
+    }), {
+      status: 401,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json"
+      }
     });
   }
   try {
@@ -15,7 +31,7 @@ serve(async (req)=>{
     const supabase = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");
     const now = new Date().toISOString();
     console.log(`📅 Current time: ${now}`);
-    // Get ALL businesses with expired licenses (any plan, not already inactive or expired)
+    // Fetch expired licenses
     console.log("🔍 Fetching expired licenses from business_info...");
     const { data: expired, error: expError } = await supabase.from("business_info").select("id, name, email, license_plan, license_status, license_expires_at, license_activated_at").in("license_status", [
       "active",
@@ -35,12 +51,11 @@ serve(async (req)=>{
     for(let i = 0; i < (expired || []).length; i++){
       const biz = expired[i];
       console.log(`\n🔄 [${i + 1}/${totalExpired}] Processing: ${biz.name || biz.id}`);
-      console.log(`   📧 Email: ${biz.email || 'No email'}`);
+      console.log(`   📧 Email: ${biz.email || "No email"}`);
       console.log(`   📅 Expired at: ${biz.license_expires_at}`);
       console.log(`   📋 Current status: ${biz.license_status}`);
       console.log(`   📋 Current plan: ${biz.license_plan}`);
       try {
-        // Update business_info status to "expired" (not inactive, so user knows why)
         console.log(`   ✏️ Updating business_info status to "expired"...`);
         const { error: updateError } = await supabase.from("business_info").update({
           license_status: "expired",
@@ -58,11 +73,8 @@ serve(async (req)=>{
         console.log(`   ✅ business_info updated successfully to "expired"`);
         expiredCount++;
         expiredNames.push(`${biz.name || biz.id} (${biz.license_plan})`);
-        // Optional: Send email notification to business owner about expiry
         if (biz.email) {
           console.log(`   📧 Would send expiry notification to: ${biz.email}`);
-        // You can add email sending logic here if needed
-        // await sendExpiryEmail(biz.email, biz.name, biz.license_plan, biz.license_expires_at);
         }
         console.log(`   ✅ COMPLETED: ${biz.name || biz.id} deactivated successfully`);
       } catch (bizErr) {
@@ -74,7 +86,7 @@ serve(async (req)=>{
         });
       }
     }
-    // Also check for licenses that are about to expire (optional - send warning emails)
+    // Warnings for expiring soon
     const warningDays = 3;
     const warningDate = new Date();
     warningDate.setDate(warningDate.getDate() + warningDays);
@@ -90,10 +102,9 @@ serve(async (req)=>{
       for (const biz of expiringSoon){
         const daysLeft = Math.ceil((new Date(biz.license_expires_at).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
         console.log(`   ⚠️ ${biz.name || biz.id}: ${biz.license_plan} expires in ${daysLeft} days (${biz.license_expires_at})`);
-      // You can add email warning logic here
       }
     }
-    // Final summary
+    // Summary
     console.log("\n" + "=".repeat(50));
     console.log("📊 LICENSE EXPIRY CHECKER - SUMMARY");
     console.log("=".repeat(50));
@@ -116,7 +127,7 @@ serve(async (req)=>{
       expiringSoonCount: expiringSoon?.length || 0,
       checkedAt: now,
       expired: expiredNames,
-      errors: errors,
+      errors,
       expiringSoon: expiringSoon?.map((b)=>({
           name: b.name,
           plan: b.license_plan,

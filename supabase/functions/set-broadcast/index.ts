@@ -1,6 +1,6 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 const ALLOWED_ORIGINS = new Set([
-  'https://myshop.stocksalesapp.store',
+  'https://invent.suctech.store',
   'https://stocksalesapp.store',
   'https://www.stocksalesapp.store',
   'http://localhost:5500',

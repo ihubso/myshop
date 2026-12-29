@@ -10,6 +10,22 @@ serve(async (req)=>{
       headers: corsHeaders
     });
   }
+  // 2. Cron secret auth (NEW — was missing entirely)
+  const cronSecret = Deno.env.get("CRON_SECRET");
+  const requestSecret = req.headers.get("x-cron-secret");
+  if (!cronSecret || requestSecret !== cronSecret) {
+    return new Response(JSON.stringify({
+      success: false,
+      error: "Unauthorized cron request"
+    }), {
+      status: 401,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json"
+      }
+    });
+  }
+  // 3. Rest of the logic (unchanged)
   try {
     console.log("🚀 Starting License Status Sync Function...");
     const supabase = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");

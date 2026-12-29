@@ -393,13 +393,13 @@ function generateReportEmailHTML(data) {
       Agence E - Passeport, face à SNEDAI, Terminus 82<br>
       Angré Djibi, Cocody, Abidjan, Côte d'Ivoire<br><br>
 
-      <a href="https://myshop.stocksalesapp.store/unsubscribe/?email={{email}}" style="color:#2563eb;text-decoration:underline;font-weight:600;">
+      <a href="https://invent.suctech.store/unsubscribe.html?email={{email}}" style="color:#2563eb;text-decoration:underline;font-weight:600;">
         Unsubscribe
       </a>
       &nbsp;·&nbsp;
-      <a href="https://myshop.stocksalesapp.store/privacy/" style="color:#2563eb;text-decoration:underline;">Privacy Policy</a>
+      <a href="https://invent.suctech.store/privacy/" style="color:#2563eb;text-decoration:underline;">Privacy Policy</a>
       &nbsp;·&nbsp;
-      <a href="https://myshop.stocksalesapp.store/terms/" style="color:#2563eb;text-decoration:underline;">Terms of Service</a>
+      <a href="https://invent.suctech.store/terms/" style="color:#2563eb;text-decoration:underline;">Terms of Service</a>
 
       <div style="margin-top:12px;font-size:11px;color:#94a3b8;">
         © 2026 StocksalesApp. All rights reserved.
@@ -421,6 +421,22 @@ serve(async (req)=>{
       headers: corsHeaders
     });
   }
+  // 2. Cron secret auth (NEW — was missing entirely)
+  const cronSecret = Deno.env.get("CRON_SECRET");
+  const requestSecret = req.headers.get("x-cron-secret");
+  if (!cronSecret || requestSecret !== cronSecret) {
+    return new Response(JSON.stringify({
+      success: false,
+      error: "Unauthorized cron request"
+    }), {
+      status: 401,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json"
+      }
+    });
+  }
+  // 3. Rest of the logic (unchanged)
   try {
     console.log("🚀 Starting Monthly Report Generator...");
     const supabase = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "");

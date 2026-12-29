@@ -1,91 +1,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-// ────────────────────────────────────────────────────────────────
-// HELPERS
-// ────────────────────────────────────────────────────────────────
-// Pull business_id from every place Gumroad might stuff it
-function extractBusinessId(payload) {
-  const candidates = [
-    payload.business_id,
-    payload['custom_fields[business_id]'],
-    payload['url_params[business_id]'],
-    payload.url_params?.business_id,
-    payload.custom_fields?.business_id
-  ];
-  for (const c of candidates){
-    if (typeof c === 'string' && c.trim() !== '') return c.trim();
-  }
-  return null;
-}
-// Try ID first, then email, then both — return what matched
-// ────────────────────────────────────────────────────────────────
-// BULLETPROOF BUSINESS LOOKUP — 4-STEP FALLBACK CHAIN
-// ────────────────────────────────────────────────────────────────
-async function findBusiness(supabaseAdmin, opts) {
-  const { email, username, businessId } = opts;
-  // ── STEP 1: business_info by id (most precise — from checkout URL) ──
-  if (businessId) {
-    const { data, error } = await supabaseAdmin.from('business_info').select('*').eq('id', businessId).maybeSingle();
-    if (!error && data) {
-      console.log('🎯 Matched business_info.id →', businessId);
-      return {
-        business: data,
-        matchType: 'business_info.id'
-      };
-    }
-    console.log('↪️  No business_info row for id', businessId, '— trying email');
-  }
-  // ── STEP 2: business_info by email ──
-  if (email) {
-    const { data, error } = await supabaseAdmin.from('business_info').select('*').eq('email', email).maybeSingle();
-    if (!error && data) {
-      console.log('🎯 Matched business_info.email →', email);
-      return {
-        business: data,
-        matchType: 'business_info.email'
-      };
-    }
-    console.log('↪️  No business_info row for email', email, '— checking users table');
-  }
-  // ── STEP 3: users table by email → pull business_id ──
-  if (email) {
-    const { data: userRow, error: uErr } = await supabaseAdmin.from('users').select('id, business_id, username, email').eq('email', email).maybeSingle();
-    if (!uErr && userRow?.business_id) {
-      const { data: biz, error: bErr } = await supabaseAdmin.from('business_info').select('*').eq('id', userRow.business_id).maybeSingle();
-      if (!bErr && biz) {
-        console.log('🎯 Matched via users.email → business_id', userRow.business_id);
-        return {
-          business: biz,
-          matchType: 'users.email → business_id'
-        };
-      }
-    }
-    console.log('↪️  No users row for email', email, '— trying username');
-  }
-  // ── STEP 4: users table by username → pull business_id ──
-  if (username) {
-    const { data: userRow, error: uErr } = await supabaseAdmin.from('users').select('id, business_id, username, email').eq('username', username).maybeSingle();
-    if (!uErr && userRow?.business_id) {
-      const { data: biz, error: bErr } = await supabaseAdmin.from('business_info').select('*').eq('id', userRow.business_id).maybeSingle();
-      if (!bErr && biz) {
-        console.log('🎯 Matched via users.username → business_id', userRow.business_id);
-        return {
-          business: biz,
-          matchType: 'users.username → business_id'
-        };
-      }
-    }
-  }
-  return {
-    business: null,
-    matchType: null
-  };
-}
-// ────────────────────────────────────────────────────────────────
-// HANDLER
-// ────────────────────────────────────────────────────────────────
 Deno.serve(async (req)=>{
   try {
-    // ---- Parse payload (json / form / text) ----
+    // ---- Parse payload ----
     let payload = {};
     const contentType = req.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {
@@ -102,14 +18,9 @@ Deno.serve(async (req)=>{
       }
     }
     console.log('🕵️ GUMROAD PAYLOAD:', JSON.stringify(payload));
-    // ================================================================
-    // ⚠️ FIX #1 — BLOCK TEST PINGS *ALWAYS*
-    // Gumroad sends `test: "true"` on the "Send test ping" button,
-    // AND includes a fake sale_id — so we must NOT gate on sale_id.
-    // ================================================================
+    // ---- Test ping — skip ----
     const isTest = payload.test === true || payload.test === 'true';
     if (isTest) {
-      console.log('⚠️ TEST PING — skipping DB update');
       return new Response(JSON.stringify({
         success: true,
         message: 'Test ping ignored'
@@ -122,78 +33,43 @@ Deno.serve(async (req)=>{
     }
     // ---- Extract identifiers ----
     const email = String(payload.email || '').trim().toLowerCase();
-    const businessId = extractBusinessId(payload);
-    const productName = String(payload.product_name || payload.product_permalink || '').trim();
+    const reference = String(payload.reference || payload['custom_fields[reference]'] || payload['url_params[reference]'] || payload.url_params?.reference || payload.custom_fields?.reference || '').trim();
     const gumroadSaleId = payload.sale_id || payload.id || null;
-    console.log('🔍 email:', email);
-    console.log('🔍 business_id:', businessId);
-    console.log('🔍 product:', productName);
-    if (!email) {
+    if (!reference) {
+      console.error('❌ Missing reference in Gumroad payload');
       return new Response(JSON.stringify({
-        error: 'No email in payload',
-        received: payload
+        error: 'Missing reference in payload'
       }), {
-        status: 400,
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        status: 400
       });
     }
-    // ---- Supabase admin ----
     const supabaseAdmin = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '');
-    // ================================================================
-    // ⚠️ FIX #2 — BULLETPROOF BUSINESS LOOKUP
-    // ID first → email fallback. Never combine (avoids 0-row results
-    // when email doesn't match the business record).
-    // ================================================================
-    // Extract username from every possible location Gumroad sends it
-    const username = payload['url_params[username]'] || payload.url_params?.username || payload.username || null;
-    console.log('🔍 email:', email);
-    console.log('🔍 username:', username);
-    console.log('🔍 business_id:', businessId);
-    console.log('🔍 product:', productName);
-    if (!email && !username) {
+    // ---- Look up the payment_intent by reference ----
+    const { data: intent, error: intentErr } = await supabaseAdmin.from('payment_intents').select('id, business_id, user_id, plan, interval, amount, status').eq('reference', reference).maybeSingle();
+    if (intentErr || !intent) {
+      console.error('❌ Payment intent not found for reference:', reference);
       return new Response(JSON.stringify({
-        error: 'No email or username in payload',
-        received: payload
+        error: 'Payment intent not found'
       }), {
-        status: 400,
+        status: 404
+      });
+    }
+    // 🔒 Idempotent — already completed
+    if (intent.status === 'completed') {
+      return new Response(JSON.stringify({
+        success: true,
+        alreadyCompleted: true
+      }), {
+        status: 200,
         headers: {
           'Content-Type': 'application/json'
         }
       });
     }
-    const { business, matchType } = await findBusiness(supabaseAdmin, {
-      email,
-      username,
-      businessId
-    });
-    if (!business) {
-      console.error('❌ Business not found', {
-        email,
-        businessId
-      });
-      return new Response(JSON.stringify({
-        error: 'Business not found',
-        email,
-        businessId
-      }), {
-        status: 404,
-        headers: {
-          'Content-Type': 'application/json'
-        }
-      });
-    }
-    console.log(`✅ Matched business via ${matchType}:`, business.id, business.name);
-    // ================================================================
-    // ⚠️ FIX #3 — DUPLICATE SALE PROTECTION
-    // If this sale_id was already recorded, don't reactivate + don't
-    // double-insert a transaction.
-    // ================================================================
+    // ---- Duplicate sale protection (by sale_id) ----
     if (gumroadSaleId) {
-      const { data: existing } = await supabaseAdmin.from('transactions').select('id').eq('reference', gumroadSaleId).maybeSingle();
-      if (existing) {
-        console.log('ℹ️ Sale already processed:', gumroadSaleId);
+      const { data: existingTx } = await supabaseAdmin.from('transactions').select('id').eq('reference', gumroadSaleId).maybeSingle();
+      if (existingTx) {
         return new Response(JSON.stringify({
           success: true,
           message: 'Sale already processed'
@@ -205,73 +81,97 @@ Deno.serve(async (req)=>{
         });
       }
     }
-    // ---- Plan detection (case-insensitive, trimmed) ----
-    const nameLower = productName.toLowerCase();
-    let plan = 'starter';
-    if (nameLower.includes('professional')) plan = 'professional';
-    if (nameLower.includes('enterprise')) plan = 'enterprise';
-    // ---- Interval detection ----
-    let interval = 'monthly';
+    // ---- Verify plan + interval match the Gumroad product ----
+    // (NOT the amount — prices can change, coupons apply, etc.)
+    const productName = String(payload.product_name || payload.product_permalink || payload.product_id || '').trim().toLowerCase();
+    // Derive plan from Gumroad product name
+    let derivedPlan = 'starter';
+    if (productName.includes('professional')) derivedPlan = 'professional';
+    if (productName.includes('enterprise')) derivedPlan = 'enterprise';
+    // Derive interval from Gumroad recurrence + product name
+    let derivedInterval = 'monthly';
     const rec = String(payload.recurrence || '').toLowerCase();
-    if (rec === 'yearly' || rec === 'biannually' || nameLower.includes('yearly')) {
-      interval = 'yearly';
+    if (rec === 'yearly' || rec === 'biannually' || productName.includes('yearly')) {
+      derivedInterval = 'yearly';
     }
-    // ---- Device limits ----
+    if (intent.plan !== derivedPlan) {
+      console.error('❌ Plan mismatch:', {
+        intent: intent.plan,
+        gumroad: derivedPlan
+      });
+      return new Response(JSON.stringify({
+        error: 'Plan mismatch',
+        intent_plan: intent.plan,
+        gumroad_plan: derivedPlan
+      }), {
+        status: 400
+      });
+    }
+    if (intent.interval !== derivedInterval) {
+      console.error('❌ Interval mismatch:', {
+        intent: intent.interval,
+        gumroad: derivedInterval
+      });
+      return new Response(JSON.stringify({
+        error: 'Interval mismatch',
+        intent_interval: intent.interval,
+        gumroad_interval: derivedInterval
+      }), {
+        status: 400
+      });
+    }
+    // ---- Device limits by plan ----
     let maxDevices = 1;
-    if (plan === 'professional') maxDevices = 3;
-    if (plan === 'enterprise') maxDevices = 5;
-    // ---- Expiry ----
+    if (intent.plan === 'professional') maxDevices = 3;
+    if (intent.plan === 'enterprise') maxDevices = 5;
+    // ---- Calculate expiry ----
     const expiryDate = new Date();
-    if (interval === 'yearly') expiryDate.setFullYear(expiryDate.getFullYear() + 1);
+    if (intent.interval === 'yearly') expiryDate.setFullYear(expiryDate.getFullYear() + 1);
     else expiryDate.setMonth(expiryDate.getMonth() + 1);
-    // ---- Activate license ----
     const nowIso = new Date().toISOString();
+    // ---- Activate license ----
     const { error: updateError } = await supabaseAdmin.from('business_info').update({
       license_status: 'active',
-      license_plan: plan,
+      license_plan: intent.plan,
       max_devices: maxDevices,
       license_expires_at: expiryDate.toISOString(),
       license_activated_at: nowIso,
       updated_at: nowIso
-    }).eq('id', business.id);
+    }).eq('id', intent.business_id);
     if (updateError) {
-      console.error('❌ Failed to update business_info:', updateError);
+      console.error('❌ DB update error:', updateError);
       return new Response(JSON.stringify({
-        error: 'Failed to update license',
-        details: updateError.message
+        error: 'Failed to update license'
       }), {
-        status: 500,
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        status: 500
       });
     }
-    // ---- Optional: user lookup for transactions ----
-    const { data: userData } = await supabaseAdmin.from('users').select('id').eq('email', business.email || email).maybeSingle();
+    // ---- Mark intent completed ----
+    await supabaseAdmin.from('payment_intents').update({
+      status: 'completed',
+      completed_at: nowIso
+    }).eq('id', intent.id);
     // ---- Record transaction ----
     const rawPrice = payload.price;
-    const amount = rawPrice ? parseFloat(rawPrice) / 100 : 0;
-    const { error: txError } = await supabaseAdmin.from('transactions').insert({
-      user_id: userData?.id || null,
-      business_id: business.id,
-      reference: gumroadSaleId,
-      plan,
-      amount,
-      interval,
+    const paidAmount = rawPrice ? parseFloat(rawPrice) / 100 : intent.amount;
+    await supabaseAdmin.from('transactions').insert({
+      user_id: intent.user_id,
+      business_id: intent.business_id,
+      reference: gumroadSaleId || reference,
+      plan: intent.plan,
+      amount: paidAmount,
+      interval: intent.interval,
       status: 'completed',
       payment_method: 'gumroad',
       is_subscription: true,
       created_at: nowIso
     });
-    if (txError) console.error('⚠️ Transaction insert failed:', txError);
-    console.log(`✅ License activated: ${business.name} (${business.id}) → ${plan}/${interval}`);
+    console.log(`✅ Gumroad license activated: ${intent.business_id} → ${intent.plan}/${intent.interval}`);
     return new Response(JSON.stringify({
       success: true,
-      message: `License activated for ${email}`,
-      business_id: business.id,
-      match_type: matchType,
-      plan,
-      interval,
+      business_id: intent.business_id,
+      plan: intent.plan,
+      interval: intent.interval,
       expires_at: expiryDate.toISOString()
     }), {
       status: 200,
@@ -280,7 +180,7 @@ Deno.serve(async (req)=>{
       }
     });
   } catch (error) {
-    console.error('💥 SERVER CRASH:', error);
+    console.error('💥 WEBHOOK CRASH:', error);
     return new Response(JSON.stringify({
       error: error instanceof Error ? error.message : String(error)
     }), {

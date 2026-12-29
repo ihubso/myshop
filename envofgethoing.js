@@ -2,7 +2,7 @@ window.ENV = {
     MYSHOPSUPABASE_URL: 'https://bulprhgwuwatzobiojwz.supabase.co',
     MYSHOPSUPABASE_ANON_KEY: 'sb_publishable_runez77Lnqk5dxz6j7UnSQ_P6ICtSAw',
      CLOUDINARY_CLOUD_NAME: 'dwivufadw',
-     VAPIDPUBLICKEY: 'BGsnVtE_LX3ZR7w1eQteqQ8ehFSRkrPdV_KRZZ8169TLa4wZcC6M6ApMEMiFsMW-dnsDH9icUycPRTqUKxwJwWo'
+     VAPIDPUBLICKEY: 'BI-tM9VQcqAeco67R9VhA9TxByJyFjPgcMcqS_dhfOsve-BcVA5G_0fQIK9uVcECs_sbqnUGWOa1t5kFs-94FRg'
 };
 window.ENV?.MYSHOPSUPABASE_ANON_KEY 
 window.ENV?.MYSHOPSUPABASE_URL 

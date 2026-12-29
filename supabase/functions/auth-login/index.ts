@@ -4,16 +4,14 @@ import bcrypt from "npm:bcryptjs@2.4.3";
 // ============================================
 // CORS
 // ============================================
-// TODO: lock this down to your actual origins in production.
 const ALLOWED_ORIGINS = new Set([
-  "https://myshop.stocksalesapp.store",
+  "https://invent.suctech.store",
   "https://stocksalesapp.store",
   "https://www.stocksalesapp.store",
   "http://localhost:5500"
 ]);
 function corsFor(req) {
   const origin = req.headers.get("origin") ?? "";
-  // Non-browser callers (curl, server-to-server) send no Origin → allow
   if (!origin) return {};
   if (!ALLOWED_ORIGINS.has(origin)) return null;
   return {
@@ -24,6 +22,21 @@ function corsFor(req) {
   };
 }
 // ============================================
+// 🔒 FIX — Response scrubbers
+// The client must NEVER see the business id. These helpers remove it
+// from every response payload before it leaves the server.
+// ============================================
+function scrubBusinessInfo(biz) {
+  if (!biz || typeof biz !== "object") return biz;
+  const { id, business_id, ...rest } = biz;
+  return rest;
+}
+function stripBusinessIdFromUserData(ud) {
+  if (!ud || typeof ud !== "object") return ud;
+  const { businessId, business_id, ...rest } = ud;
+  return rest;
+}
+// ============================================
 // Crypto / utility helpers
 // ============================================
 async function sha256Hex(input) {
@@ -32,13 +45,13 @@ async function sha256Hex(input) {
   return Array.from(new Uint8Array(digest)).map((b)=>b.toString(16).padStart(2, "0")).join("");
 }
 async function checkRateLimit(supabase, key, max, windowSeconds) {
-  const { data, error } = await supabase.rpc('check_rate_limit', {
+  const { data, error } = await supabase.rpc("check_rate_limit", {
     p_key: key,
     p_max: max,
     p_window_seconds: windowSeconds
   });
   if (error) {
-    console.error('check_rate_limit failed:', error);
+    console.error("check_rate_limit failed:", error);
     return false;
   }
   return data === true;
@@ -55,7 +68,6 @@ async function auditLog(supabase, { businessId, eventType, payload }) {
       }
     });
   } catch (e) {
-    // Non-fatal — never break the request because logging failed
     console.warn("auditLog failed:", e?.message ?? e);
   }
 }
@@ -76,13 +88,7 @@ function randomToken(bytes = 32) {
   crypto.getRandomValues(arr);
   return Array.from(arr).map((b)=>b.toString(16).padStart(2, "0")).join("");
 }
-function randomCode() {
-  const arr = new Uint32Array(1);
-  crypto.getRandomValues(arr);
-  return String(100000 + arr[0] % 900000);
-}
 function getClientIp(req) {
-  // Cloudflare header first (Supabase edge runs behind CF), then XFF, then fallback.
   const cf = req.headers.get("cf-connecting-ip");
   if (cf) return cf.trim();
   const xff = req.headers.get("x-forwarded-for");
@@ -151,14 +157,11 @@ async function verifyGoogleIdToken(idToken, expectedAudience) {
   }
   if (!payload.email) throw new Error("No email in token");
   if (payload.email_verified === false) throw new Error("Email not verified by Google");
-  return payload; // { sub, email, name, picture, ... }
+  return payload;
 }
 // ============================================
 // Device fingerprint
 // ============================================
-// NOTE: the algorithm is unchanged from the original on purpose — changing it would
-// invalidate every already-registered device. If you want a stronger fingerprint
-// (HMAC-SHA256 with a server secret), migrate devices on a schedule.
 function getDeviceFingerprint(req) {
   const userAgent = req.headers.get("user-agent") || "";
   const ip = getClientIp(req);
@@ -205,7 +208,7 @@ async function createSession(supabase, { userId, businessId, provider, req, fing
     expires_at: new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString()
   });
   if (error) throw new Error("Failed to create session: " + error.message);
-  return rawToken; // raw token goes to the client only
+  return rawToken;
 }
 // ============================================
 // Reset token helpers
@@ -222,36 +225,66 @@ async function issueResetToken(supabase, userId, method) {
   if (error) throw new Error("Failed to issue reset token: " + error.message);
   return raw;
 }
-async function consumeResetToken(supabase, userId, rawToken) {
-  if (!rawToken) return false;
-  const hash = await sha256Hex(rawToken);
-  // ── 1. Try the email-code flow (verified_emails) ──
-  {
-    // We don't know the user's email here, so look up by token_hash alone.
-    // The token is unique; if it matches a row for this user, accept it.
-    const { data, error } = await supabase.from("verified_emails").select("id, expires_at, consumed_at, purpose").eq("token_hash", hash).is("consumed_at", null).maybeSingle();
-    if (!error && data && new Date(data.expires_at) > new Date()) {
-      await supabase.from("verified_emails").update({
-        consumed_at: new Date().toISOString()
-      }).eq("id", data.id);
-      return true;
-    }
+// ============================================
+// 🔒 FIX — Session → (user_id, business_id) resolver
+// Every action that needs "the caller's business" goes through this.
+// The client NEVER supplies the business_id — it's derived from the
+// session token, looked up by its SHA-256 hash.
+// ============================================
+async function resolveSession(supabase, sessionToken) {
+  if (!sessionToken || typeof sessionToken !== "string") {
+    return {
+      error: "Missing session token",
+      status: 400
+    };
   }
-  // ── 2. Try the security-answer flow (password_reset_tokens) ──
-  {
-    const { data, error } = await supabase.from("password_reset_tokens").select("id, expires_at, used_at").eq("user_id", userId).eq("token_hash", hash).maybeSingle();
-    if (!error && data && !data.used_at && new Date(data.expires_at) > new Date()) {
-      await supabase.from("password_reset_tokens").update({
-        used_at: new Date().toISOString()
-      }).eq("id", data.id);
-      return true;
-    }
-  }
-  return false;
+  const tokenHash = await sha256Hex(sessionToken);
+  const { data: session, error } = await supabase.from("user_sessions").select("user_id, business_id, device_fingerprint, revoked_at, expires_at").eq("token", tokenHash).maybeSingle();
+  if (error || !session) return {
+    error: "Invalid session",
+    status: 401
+  };
+  if (session.revoked_at) return {
+    error: "Session revoked",
+    status: 401
+  };
+  if (new Date(session.expires_at) < new Date()) return {
+    error: "Session expired",
+    status: 401
+  };
+  return {
+    session,
+    tokenHash
+  };
 }
 // ============================================
-// Generic error helper
+// 🔒 DEVICE LIMIT — direct count against business_info.max_devices
+// No 7-day window. If count >= max_devices and the caller's fingerprint
+// is not already registered → limit reached.
 // ============================================
+async function checkDeviceLimit(supabase, businessId, fingerprint, maxDevices) {
+  const { data: rows, error } = await supabase.from("active_devices").select("device_fingerprint").eq("business_id", businessId);
+  if (error) {
+    console.error("checkDeviceLimit: active_devices select failed", error);
+    // Fail open — don't lock the user out on a DB hiccup
+    return {
+      overLimit: false,
+      currentCount: 0,
+      activeFingerprints: []
+    };
+  }
+  const activeFingerprints = (rows || []).map((r)=>r.device_fingerprint).filter(Boolean);
+  const currentCount = activeFingerprints.length;
+  const isRegistered = fingerprint ? activeFingerprints.includes(fingerprint) : false;
+  const max = Number(maxDevices) > 0 ? Number(maxDevices) : 1;
+  const overLimit = currentCount >= max && !isRegistered;
+  return {
+    overLimit,
+    currentCount,
+    activeFingerprints,
+    max
+  };
+}
 // ============================================
 // MAIN HANDLER
 // ============================================
@@ -267,12 +300,9 @@ serve(async (req)=>{
       }
     });
   }
-  if (req.method === "OPTIONS") {
-    return new Response(null, {
-      headers: cors
-    });
-  }
-  // Per-request json helper that carries the CORS headers
+  if (req.method === "OPTIONS") return new Response(null, {
+    headers: cors
+  });
   const jsonResponse = (payload, status = 200)=>new Response(JSON.stringify(payload), {
       status,
       headers: {
@@ -284,7 +314,6 @@ serve(async (req)=>{
     const supabase = getSupabaseClient();
     const body = await req.json();
     const { action, username, password, role, email, userId, token, provider, googleUser, rememberMe, businessId, newPassword, deviceFingerprint } = body;
-    // Avoid logging raw PII in prod. Keep a coarse target only.
     console.log(`📥 Auth request: ${action}`);
     // ============================================
     // ACTION: LOGIN (Email/Password)
@@ -309,6 +338,7 @@ serve(async (req)=>{
           error: "Too many login attempts. Try again in a minute."
         }, 429);
       }
+      // Pre-auth lookup — get_user_by_username_secure stays global (no p_business_id)
       const { data: user, error: userError } = await supabase.rpc("get_user_by_username_secure", {
         p_username: username
       });
@@ -348,7 +378,7 @@ serve(async (req)=>{
           payload: {
             user_id: user.id,
             username: user.username,
-            ip: getClientIp(req),
+            ip,
             attempt: newAttempts,
             locked: !!lockUntil
           }
@@ -369,11 +399,11 @@ serve(async (req)=>{
           user_id: user.id,
           username: user.username,
           role: user.role,
-          ip: getClientIp(req),
+          ip,
           fingerprint: deviceFingerprint || null
         }
       });
-      // ── Business lookup ──
+      // ── Business lookup (internal — businessIdResult never leaves the server) ──
       let businessIdResult = user.business_id;
       let businessInfo = null;
       if (!businessIdResult) {
@@ -390,59 +420,40 @@ serve(async (req)=>{
           });
         }
       } else {
-        const { data: bizInfo, error: bizError } = await supabase.rpc("get_business_info_by_id_secure", {
-          p_id: businessIdResult
-        });
+        // 🔒 FIX — use direct select (service role, businessIdResult is trusted)
+        const { data: bizInfo, error: bizError } = await supabase.from("business_info").select("*").eq("id", businessIdResult).maybeSingle();
         if (bizError) {
           console.error("Error fetching business info:", bizError);
-          businessInfo = null;
         } else {
           businessInfo = bizInfo;
         }
       }
-      // ═══════════════════════════════════════════════════════════════════
-      // Order: fingerprint → device check → register device → create
-      // session → THEN license check. License-blocked users still get a
-      // session so /pricing/ can identify them and let them pay.
-      // ═══════════════════════════════════════════════════════════════════
       const fingerprint = deviceFingerprint || getDeviceFingerprint(req);
-      let currentDeviceCount = 0;
-      const maxAllowed = businessInfo?.max_devices || 1;
+      const maxAllowed = Number(businessInfo?.max_devices) > 0 ? Number(businessInfo.max_devices) : 1;
       if (businessIdResult) {
-        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-        const { data: fingerprintsJson } = await supabase.rpc("get_active_device_fingerprints_secure", {
-          p_business_id: businessIdResult,
-          p_seven_days_ago: sevenDaysAgo
-        });
-        const activeFingerprints = fingerprintsJson || [];
-        currentDeviceCount = activeFingerprints.length;
-        const isMyDeviceRegistered = activeFingerprints.includes(fingerprint);
-        if (currentDeviceCount >= maxAllowed && !isMyDeviceRegistered) {
-          // 🔒 Mint a challenge the client will echo back to force_logout_devices
+        const { overLimit, currentCount } = await checkDeviceLimit(supabase, businessIdResult, fingerprint, maxAllowed);
+        if (overLimit) {
           let deviceChallengeToken = null;
           try {
             deviceChallengeToken = await issueDeviceChallenge(supabase, user.id, businessIdResult);
           } catch (chalErr) {
             console.error("Failed to mint device challenge:", chalErr);
-          // Non-fatal: still return the device-limit response, just
-          // without a token. Client will fail with a clear message.
           }
           return jsonResponse({
             success: false,
             error: "Device limit reached",
             deviceLimit: true,
             maxDevices: maxAllowed,
-            currentDevices: currentDeviceCount,
+            currentDevices: currentCount,
             deviceChallengeToken,
             userData: {
               username,
               role,
-              userId: user.id,
-              businessId: businessIdResult
+              userId: user.id
             }
           }, 403);
         }
-        // Register the device so the pricing page's `verify` call succeeds.
+        // Register / refresh this device (idempotent upsert on fingerprint)
         await supabase.rpc("upsert_active_device_secure", {
           p_business_id: businessIdResult,
           p_device_fingerprint: fingerprint,
@@ -450,12 +461,11 @@ serve(async (req)=>{
           p_last_active: new Date().toISOString()
         });
       }
-      // ── Create the session — happens regardless of license state ──
+      // 🔒 FIX — sessionData has NO businessId
       const sessionData = {
         userId: user.id,
         username: user.username,
         role: user.role,
-        businessId: businessIdResult,
         email: user.email || null,
         fullName: user.full_name || user.username,
         isOwner: user.is_owner === true || false,
@@ -465,13 +475,12 @@ serve(async (req)=>{
         licenseExpires: businessInfo?.license_expires_at || null
       };
       const sessionToken = await createSession(supabase, {
-        userId: sessionData.userId,
-        businessId: sessionData.businessId,
-        provider: sessionData.provider || "email",
+        userId: user.id,
+        businessId: businessIdResult,
+        provider: "email",
         req,
         fingerprint
       });
-      // ── License check — AFTER session creation, 403 carries the token ──
       let licenseValid = false;
       let licenseError = "No business found. Please complete setup.";
       if (businessIdResult && businessInfo) {
@@ -497,6 +506,9 @@ serve(async (req)=>{
           licenseError = "No active license found. Please purchase a plan.";
         }
       }
+      // 🔒 FIX — scrub businessInfo.id, no businessId in userData
+      const safeBusinessInfo = scrubBusinessInfo(businessInfo);
+      const safeUserData = stripBusinessIdFromUserData(sessionData);
       if (!licenseValid) {
         return jsonResponse({
           success: false,
@@ -504,26 +516,21 @@ serve(async (req)=>{
           redirect: "/pricing/",
           requiresUpgrade: true,
           sessionToken,
-          userData: {
-            userId: user.id,
-            username: user.username,
-            role: user.role,
-            businessId: businessIdResult,
-            email: user.email || null,
-            fullName: user.full_name || user.username,
-            isOwner: user.is_owner === true || false
-          },
-          businessInfo
+          userData: safeUserData,
+          businessInfo: safeBusinessInfo
         }, 403);
       }
       return jsonResponse({
         success: true,
         sessionToken,
-        userData: sessionData,
-        businessInfo,
+        userData: safeUserData,
+        businessInfo: safeBusinessInfo,
         redirect: "/shop/"
       });
     }
+    // ============================================
+    // ACTION: CHECK OWNER
+    // ============================================
     if (action === "check_owner") {
       const sessionToken = body.sessionToken || token;
       if (!sessionToken || typeof sessionToken !== "string") {
@@ -534,32 +541,24 @@ serve(async (req)=>{
       }
       const tokenHash = await sha256Hex(sessionToken);
       const { data: session, error: sessErr } = await supabase.from("user_sessions").select("user_id, revoked_at, expires_at").eq("token", tokenHash).maybeSingle();
-      if (sessErr || !session) {
-        return jsonResponse({
-          success: false,
-          error: "Invalid session"
-        }, 401);
-      }
-      if (session.revoked_at) {
-        return jsonResponse({
-          success: false,
-          error: "Session revoked"
-        }, 401);
-      }
-      if (new Date(session.expires_at) < new Date()) {
-        return jsonResponse({
-          success: false,
-          error: "Session expired"
-        }, 401);
-      }
-      // ⭐ Query the users table DIRECTLY so we can select bigmouse
-      const { data: user, error: userErr } = await supabase.from("users").select("id, username, role, business_id, is_owner, bigmouse").eq("id", session.user_id).maybeSingle();
-      if (userErr || !user) {
-        return jsonResponse({
-          success: false,
-          error: "User not found"
-        }, 404);
-      }
+      if (sessErr || !session) return jsonResponse({
+        success: false,
+        error: "Invalid session"
+      }, 401);
+      if (session.revoked_at) return jsonResponse({
+        success: false,
+        error: "Session revoked"
+      }, 401);
+      if (new Date(session.expires_at) < new Date()) return jsonResponse({
+        success: false,
+        error: "Session expired"
+      }, 401);
+      const { data: user, error: userErr } = await supabase.from("users").select("id, username, role, is_owner, bigmouse").eq("id", session.user_id).maybeSingle();
+      if (userErr || !user) return jsonResponse({
+        success: false,
+        error: "User not found"
+      }, 404);
+      // 🔒 FIX — no businessId
       return jsonResponse({
         success: true,
         valid: true,
@@ -567,7 +566,6 @@ serve(async (req)=>{
           userId: user.id,
           username: user.username,
           role: user.role,
-          businessId: user.business_id,
           isOwner: user.is_owner === true,
           is_owner: user.is_owner === true,
           bigmouse: user.bigmouse === true
@@ -610,6 +608,7 @@ serve(async (req)=>{
           error: "Too many login attempts. Try again in a minute."
         }, 429);
       }
+      // Pre-auth lookup — get_user_by_email_secure stays global (no p_business_id)
       const { data: existingUser } = await supabase.rpc("get_user_by_email_secure", {
         p_email: gUser.email
       });
@@ -627,7 +626,6 @@ serve(async (req)=>{
           }
         }, 404);
       }
-      // Pin the Google account on first use; enforce it after.
       if (existingUser.google_sub && existingUser.google_sub !== gUser.sub) {
         console.warn("Google sub mismatch for user", existingUser.id);
         return jsonResponse({
@@ -662,32 +660,19 @@ serve(async (req)=>{
           });
         }
       } else {
-        const { data: bizInfo, error: bizError } = await supabase.rpc("get_business_info_by_id_secure", {
-          p_id: businessIdResult
-        });
+        // 🔒 FIX — direct select
+        const { data: bizInfo, error: bizError } = await supabase.from("business_info").select("*").eq("id", businessIdResult).maybeSingle();
         if (bizError) {
           console.error("Error fetching business info:", bizError);
-          businessInfo = null;
         } else {
           businessInfo = bizInfo;
         }
       }
-      // ═══════════════════════════════════════════════════════════════════
-      // Same ordering as email login: device → session → license
-      // ═══════════════════════════════════════════════════════════════════
       const fingerprint = deviceFingerprint || getDeviceFingerprint(req);
-      let currentDeviceCount = 0;
-      const maxAllowed = businessInfo?.max_devices || 1;
+      const maxAllowed = Number(businessInfo?.max_devices) > 0 ? Number(businessInfo.max_devices) : 1;
       if (businessIdResult) {
-        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-        const { data: fingerprintsJson } = await supabase.rpc("get_active_device_fingerprints_secure", {
-          p_business_id: businessIdResult,
-          p_seven_days_ago: sevenDaysAgo
-        });
-        const activeFingerprints = fingerprintsJson || [];
-        currentDeviceCount = activeFingerprints.length;
-        const isMyDeviceRegistered = activeFingerprints.includes(fingerprint);
-        if (currentDeviceCount >= maxAllowed && !isMyDeviceRegistered) {
+        const { overLimit, currentCount } = await checkDeviceLimit(supabase, businessIdResult, fingerprint, maxAllowed);
+        if (overLimit) {
           let deviceChallengeToken = null;
           try {
             deviceChallengeToken = await issueDeviceChallenge(supabase, existingUser.id, businessIdResult);
@@ -699,13 +684,12 @@ serve(async (req)=>{
             error: "Device limit reached",
             deviceLimit: true,
             maxDevices: maxAllowed,
-            currentDevices: currentDeviceCount,
+            currentDevices: currentCount,
             deviceChallengeToken,
             userData: {
               username: existingUser.username || gUser.email.split("@")[0],
               role: existingUser.role || "administrator",
-              userId: existingUser.id,
-              businessId: businessIdResult
+              userId: existingUser.id
             }
           }, 403);
         }
@@ -716,15 +700,14 @@ serve(async (req)=>{
           p_last_active: new Date().toISOString()
         });
       }
-      // ── Create the session — regardless of license state ──
       const sessionData = {
         userId: existingUser.id,
         username: existingUser.username || gUser.email.split("@")[0],
         role: existingUser.role || "administrator",
-        businessId: businessIdResult,
         email: existingUser.email,
         fullName: existingUser.full_name || gUser.name,
         isOwner: existingUser.is_owner === true || false,
+        track_id: existingUser.track_id || null,
         provider: "google",
         googleId: gUser.sub,
         licensePlan: businessInfo?.license_plan || null,
@@ -732,13 +715,12 @@ serve(async (req)=>{
         licenseExpires: businessInfo?.license_expires_at || null
       };
       const sessionToken = await createSession(supabase, {
-        userId: sessionData.userId,
-        businessId: sessionData.businessId,
-        provider: sessionData.provider || "email",
+        userId: existingUser.id,
+        businessId: businessIdResult,
+        provider: "google",
         req,
         fingerprint
       });
-      // ── License check — AFTER session creation, 403 carries the token ──
       let licenseValid = false;
       let licenseError = null;
       if (businessIdResult && businessInfo) {
@@ -756,6 +738,9 @@ serve(async (req)=>{
       } else {
         licenseError = "No business found. Please complete setup.";
       }
+      // 🔒 FIX — scrub
+      const safeBusinessInfo = scrubBusinessInfo(businessInfo);
+      const safeUserData = stripBusinessIdFromUserData(sessionData);
       if (!licenseValid) {
         return jsonResponse({
           success: false,
@@ -763,20 +748,20 @@ serve(async (req)=>{
           requiresUpgrade: true,
           redirect: "/pricing/",
           sessionToken,
-          userData: sessionData,
-          businessInfo
+          userData: safeUserData,
+          businessInfo: safeBusinessInfo
         }, 403);
       }
       return jsonResponse({
         success: true,
         sessionToken,
-        userData: sessionData,
-        businessInfo,
+        userData: safeUserData,
+        businessInfo: safeBusinessInfo,
         redirect: "/shop/"
       });
     }
     // ============================================
-    // ACTION: VERIFY USER
+    // ACTION: VERIFY USER (pre-auth — minimal fields only)
     // ============================================
     if (action === "verify_user") {
       const { userId: uid, username, role } = body;
@@ -784,9 +769,8 @@ serve(async (req)=>{
         success: false,
         error: "Missing userId"
       }, 400);
-      const { data: user, error } = await supabase.rpc("get_user_by_id_secure", {
-        p_id: uid
-      });
+      // 🔒 FIX — direct select, minimal columns; no business_id, no password
+      const { data: user, error } = await supabase.from("users").select("id, username, role").eq("id", uid).maybeSingle();
       if (error || !user) return jsonResponse({
         success: false,
         error: "User not found"
@@ -810,45 +794,102 @@ serve(async (req)=>{
       });
     }
     // ============================================
-    // ACTION: VERIFY DEVICE
+    // 🔒 FIX — ACTION: VERIFY DEVICE (+ license)
+    // Checks BOTH:
+    //   - device limit (active_devices vs business_info.max_devices)
+    //   - license validity (plan + status + expiry)
+    // One round trip for /shop/ boot gating.
+    // business_id is derived from sessionToken — never sent by client.
     // ============================================
     if (action === "verify_device") {
-      const { businessId: bizId, deviceFingerprint: devFp } = body;
-      if (!bizId || !devFp) return jsonResponse({
+      const { sessionToken, deviceFingerprint: devFp } = body;
+      if (!sessionToken || !devFp) {
+        return jsonResponse({
+          success: false,
+          error: "Missing sessionToken or deviceFingerprint"
+        }, 400);
+      }
+      const resolved = await resolveSession(supabase, sessionToken);
+      if (resolved.error) return jsonResponse({
         success: false,
-        error: "Missing IDs"
-      }, 400);
-      const { data: biz } = await supabase.from("business_info").select("max_devices, license_plan").eq("id", bizId).maybeSingle();
-      const maxAllowed = biz?.max_devices || 1;
-      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-      const { data: fingerprintsJson } = await supabase.rpc("get_active_device_fingerprints_secure", {
-        p_business_id: bizId,
-        p_seven_days_ago: sevenDaysAgo
-      });
-      const activeFingerprints = fingerprintsJson || [];
+        error: resolved.error
+      }, resolved.status);
+      const bizId = resolved.session.business_id;
+      // ── Fetch everything we need in one select ──
+      const { data: biz, error: bizErr } = await supabase.from("business_info").select("max_devices, license_plan, license_status, license_expires_at").eq("id", bizId).maybeSingle();
+      if (bizErr || !biz) {
+        return jsonResponse({
+          success: false,
+          error: "Business not found"
+        }, 404);
+      }
+      // ── License verdict (same logic as login / verify_license) ──
+      const status = String(biz.license_status || "").toLowerCase();
+      const hasValidStatus = status === "active" || status === "trial" || status === "trialing";
+      const expiresAt = biz.license_expires_at ? new Date(biz.license_expires_at) : null;
+      const now = new Date();
+      const licenseValid = !!biz.license_plan && hasValidStatus && (!expiresAt || expiresAt >= now);
+      let licenseError = null;
+      if (!licenseValid) {
+        if (status === "expired") {
+          licenseError = "License expired. Please renew.";
+        } else if (biz.license_plan && hasValidStatus && expiresAt && expiresAt < now) {
+          licenseError = "License expired. Please renew.";
+          // Auto-flip status so subsequent checks are consistent
+          await supabase.rpc("update_business_info_secure", {
+            p_id: bizId,
+            p_record: {
+              license_status: "expired"
+            },
+            p_business_id: bizId
+          });
+        } else if (biz.license_plan) {
+          licenseError = "No active license found. Please purchase a plan.";
+        } else {
+          licenseError = "No active license found. Please purchase a plan.";
+        }
+      }
+      // ── Device verdict ──
+      const maxAllowed = Number(biz?.max_devices) > 0 ? Number(biz.max_devices) : 1;
       const requestFingerprint = devFp || getDeviceFingerprint(req);
-      const isMyDeviceRegistered = activeFingerprints.includes(requestFingerprint);
-      const overLimit = activeFingerprints.length >= maxAllowed && !isMyDeviceRegistered;
+      const { overLimit, currentCount } = await checkDeviceLimit(supabase, bizId, requestFingerprint, maxAllowed);
+      // ── Combined response ──
+      // authorized = true ONLY if both license AND device are OK.
       return jsonResponse({
         success: true,
-        authorized: !overLimit,
+        authorized: !overLimit && licenseValid,
         deviceLimit: overLimit,
+        licenseValid,
+        licenseError,
         maxDevices: maxAllowed,
-        currentDevices: activeFingerprints.length
+        currentDevices: currentCount,
+        licenseData: {
+          plan: biz.license_plan || null,
+          status: biz.license_status || null,
+          expires_at: biz.license_expires_at || null,
+          daysLeft: expiresAt ? Math.ceil((expiresAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)) : null
+        }
       });
     }
     // ============================================
-    // ACTION: VERIFY LICENSE
+    // 🔒 FIX — ACTION: VERIFY LICENSE
+    // Was: client sent businessId
+    // Now: client sends sessionToken; business_id derived from session
     // ============================================
     if (action === "verify_license") {
-      const { businessId: bizId } = body;
-      if (!bizId) return jsonResponse({
+      const { sessionToken } = body;
+      if (!sessionToken) return jsonResponse({
         success: false,
-        error: "Missing businessId"
+        error: "Missing sessionToken"
       }, 400);
-      const { data: bizInfo, error } = await supabase.rpc("get_business_info_by_id_secure", {
-        p_id: bizId
-      });
+      const resolved = await resolveSession(supabase, sessionToken);
+      if (resolved.error) return jsonResponse({
+        success: false,
+        error: resolved.error
+      }, resolved.status);
+      const bizId = resolved.session.business_id;
+      // 🔒 Direct select (service role, bizId is trusted)
+      const { data: bizInfo, error } = await supabase.from("business_info").select("license_plan, license_status, license_expires_at").eq("id", bizId).maybeSingle();
       if (error || !bizInfo) return jsonResponse({
         success: false,
         error: "Business not found"
@@ -869,25 +910,30 @@ serve(async (req)=>{
       });
     }
     // ============================================
-    // ACTION: GET BUSINESS
+    // 🔒 FIX — ACTION: GET BUSINESS
+    // Was: unauthenticated, client sent businessId
+    // Now: requires sessionToken; returns caller's own business only
     // ============================================
     if (action === "get_business") {
-      const { businessId: bizId } = body;
-      if (!bizId) return jsonResponse({
+      const { sessionToken } = body;
+      if (!sessionToken) return jsonResponse({
         success: false,
-        error: "Missing businessId"
+        error: "Missing sessionToken"
       }, 400);
-      // ⚠️ Unauthenticated by design (matches original). Consider requiring a session token.
-      const { data: bizInfo, error } = await supabase.rpc("get_business_info_by_id_secure", {
-        p_id: bizId
-      });
+      const resolved = await resolveSession(supabase, sessionToken);
+      if (resolved.error) return jsonResponse({
+        success: false,
+        error: resolved.error
+      }, resolved.status);
+      const bizId = resolved.session.business_id;
+      const { data: bizInfo, error } = await supabase.from("business_info").select("*").eq("id", bizId).maybeSingle();
       if (error || !bizInfo) return jsonResponse({
         success: false,
         error: "Business not found"
       }, 404);
       return jsonResponse({
         success: true,
-        businessInfo: bizInfo
+        businessInfo: scrubBusinessInfo(bizInfo)
       });
     }
     // ============================================
@@ -909,12 +955,10 @@ serve(async (req)=>{
         success: false,
         error: "Session revoked"
       }, 401);
-      if (new Date(session.expires_at) < new Date()) {
-        return jsonResponse({
-          success: false,
-          error: "Session expired"
-        }, 401);
-      }
+      if (new Date(session.expires_at) < new Date()) return jsonResponse({
+        success: false,
+        error: "Session expired"
+      }, 401);
       const requestFingerprint = body.deviceFingerprint || getDeviceFingerprint(req);
       if (session.device_fingerprint && requestFingerprint && session.device_fingerprint !== requestFingerprint) {
         await supabase.from("user_sessions").update({
@@ -926,28 +970,22 @@ serve(async (req)=>{
           error: "Session used from a different device"
         }, 401);
       }
-      const { data: user, error: userErr } = await supabase.rpc("get_user_by_id_secure", {
-        p_id: session.user_id
-      });
+      // 🔒 Direct select — no business_id needed for user payload
+      const { data: user, error: userErr } = await supabase.from("users").select("id, username, role, business_id, email, full_name, photo_url, photo, first_name, surname, is_owner, permissions, track_id,bigmouse").eq("id", session.user_id).maybeSingle();
       if (userErr || !user) return jsonResponse({
         success: false,
         error: "User not found"
       }, 404);
       let businessInfo = null;
-      if (user.business_id) {
-        const { data: bizInfo } = await supabase.rpc("get_business_info_by_id_secure", {
-          p_id: user.business_id
-        });
+      if (session.business_id) {
+        const { data: bizInfo } = await supabase.from("business_info").select("*").eq("id", session.business_id).maybeSingle();
         businessInfo = bizInfo;
       }
-      if (user.business_id) {
-        const maxAllowed = businessInfo?.max_devices || 1;
-        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-        const { data: fingerprintsJson } = await supabase.rpc("get_active_device_fingerprints_secure", {
-          p_business_id: user.business_id,
-          p_seven_days_ago: sevenDaysAgo
-        });
-        const activeFingerprints = fingerprintsJson || [];
+      if (session.business_id) {
+        const maxAllowed = Number(businessInfo?.max_devices) > 0 ? Number(businessInfo.max_devices) : 1;
+        // Direct membership check: is THIS device registered for this business?
+        // (No "count >= max" check here — the device is either registered or not.)
+        const { activeFingerprints, currentCount } = await checkDeviceLimit(supabase, session.business_id, requestFingerprint, maxAllowed);
         const isMyDeviceRegistered = requestFingerprint ? activeFingerprints.includes(requestFingerprint) : false;
         if (!isMyDeviceRegistered) {
           await supabase.from("user_sessions").update({
@@ -959,18 +997,17 @@ serve(async (req)=>{
             error: "Device not authorized",
             deviceLimit: true,
             maxDevices: maxAllowed,
-            currentDevices: activeFingerprints.length,
+            currentDevices: currentCount,
             userData: {
               username: user.username,
               role: user.role,
               userId: user.id,
-              businessId: user.business_id,
               bigmouse: user.bigmouse
             }
           }, 403);
         }
         await supabase.rpc("upsert_active_device_secure", {
-          p_business_id: user.business_id,
+          p_business_id: session.business_id,
           p_device_fingerprint: requestFingerprint,
           p_device_name: req.headers.get("user-agent")?.substring(0, 50) || "Unknown Device",
           p_last_active: new Date().toISOString()
@@ -979,6 +1016,7 @@ serve(async (req)=>{
       supabase.from("user_sessions").update({
         last_seen_at: new Date().toISOString()
       }).eq("token", tokenHash).then(()=>{});
+      // 🔒 FIX — no businessId in userData; scrub businessInfo.id
       return jsonResponse({
         success: true,
         valid: true,
@@ -986,7 +1024,6 @@ serve(async (req)=>{
           userId: user.id,
           username: user.username,
           role: user.role,
-          businessId: user.business_id,
           email: user.email,
           fullName: user.full_name,
           photo: user.photo_url || user.photo || null,
@@ -995,28 +1032,26 @@ serve(async (req)=>{
           surname: user.surname || null,
           isOwner: user.is_owner === true,
           is_owner: user.is_owner === true,
+          track_id: user.track_id || null,
           permissions: user.permissions || []
         },
-        businessInfo
+        businessInfo: scrubBusinessInfo(businessInfo)
       });
     }
     // ============================================
-    // ACTION: FORCE LOGOUT ALL DEVICES
-    // ============================================
-    // ============================================
-    // ACTION: FORCE LOGOUT ALL DEVICES
-    //    Requires a deviceChallengeToken issued by login/google_login
-    //    when they returned deviceLimit:true. Single-use, 5-minute TTL.
+    // 🔒 FIX — ACTION: FORCE LOGOUT DEVICES (Option B)
+    // Was: client sent businessId + keepSessionToken + deviceChallengeToken
+    // Now: client sends ONLY deviceChallengeToken
+    //      business_id + user_id come from the challenge row (server-side)
     // ============================================
     if (action === "force_logout_devices") {
-      const { businessId: bizId, keepSessionToken, deviceChallengeToken } = body;
-      if (!bizId || !deviceChallengeToken || typeof deviceChallengeToken !== "string") {
+      const { deviceChallengeToken } = body;
+      if (!deviceChallengeToken || typeof deviceChallengeToken !== "string") {
         return jsonResponse({
           success: false,
-          error: "Missing businessId or deviceChallengeToken"
+          error: "Missing deviceChallengeToken"
         }, 400);
       }
-      // Consume the challenge first — single use, single shot.
       const challengeHash = await sha256Hex(deviceChallengeToken);
       const { data: chal, error: chalErr } = await supabase.from("device_clear_challenges").select("id, business_id, user_id, expires_at, used_at").eq("challenge_hash", challengeHash).maybeSingle();
       if (chalErr || !chal) {
@@ -1037,17 +1072,12 @@ serve(async (req)=>{
           error: "Device challenge expired"
         }, 401);
       }
-      if (chal.business_id !== bizId) {
-        return jsonResponse({
-          success: false,
-          error: "Device challenge does not match business"
-        }, 401);
-      }
-      // Burn it — no replay.
+      const bizId = chal.business_id; // ← server-derived
+      // Burn the challenge — single use
       await supabase.from("device_clear_challenges").update({
         used_at: new Date().toISOString()
       }).eq("id", chal.id);
-      // ── Now do the actual clear, exactly as before ──
+      // Clear all active devices for this business
       const { error: devErr } = await supabase.rpc("clear_active_devices_secure", {
         p_business_id: bizId
       });
@@ -1057,27 +1087,31 @@ serve(async (req)=>{
           error: devErr.message
         }, 500);
       }
-      let query = supabase.from("user_sessions").update({
+      // Revoke all sessions for this business — user must log in again
+      const { error: sessErr } = await supabase.from("user_sessions").update({
         revoked_at: new Date().toISOString()
       }).eq("business_id", bizId).is("revoked_at", null);
-      if (keepSessionToken) {
-        const keepHash = await sha256Hex(keepSessionToken);
-        query = query.neq("token", keepHash);
-      }
-      await query;
+      if (sessErr) console.error("force_logout_devices: session revoke failed", sessErr);
       await supabase.from("business_events").insert({
         business_id: bizId,
         event_type: "force_logout",
         payload: {
-          keepToken: !!keepSessionToken,
           reason: "device_limit_cleared",
           clearedBy: chal.user_id,
           at: new Date().toISOString()
         }
       });
+      await auditLog(supabase, {
+        businessId: bizId,
+        eventType: "auth.all_devices_cleared",
+        payload: {
+          cleared_by: chal.user_id,
+          ip: getClientIp(req)
+        }
+      });
       return jsonResponse({
         success: true,
-        message: "All other devices and sessions cleared"
+        message: "All devices cleared. Please sign in again."
       });
     }
     // ============================================
@@ -1091,11 +1125,6 @@ serve(async (req)=>{
           error: "Username or email is required"
         }, 400);
       }
-      // Generic response, no enumeration oracle.
-      const GENERIC_NOT_FOUND = {
-        success: false,
-        error: "No account found"
-      };
       const ip = getClientIp(req);
       if (!await checkRateLimit(supabase, `find_user:ip:${ip}`, 10, 60)) {
         return jsonResponse({
@@ -1103,8 +1132,19 @@ serve(async (req)=>{
           error: "Too many requests. Try again in a minute."
         }, 429);
       }
-      const { data: user, error } = await supabase.from("users").select("id, username, email, security_questions, role, business_id").or(`username.ilike.${searchValue},email.eq.${searchValue}`).maybeSingle();
-      if (error || !user) return jsonResponse(GENERIC_NOT_FOUND, 404);
+      const { data: user, error } = await supabase.from("users").select("id, username, email, security_questions, business_id").or(`username.ilike.${searchValue},email.eq.${searchValue}`).maybeSingle();
+      if (error || !user) return jsonResponse({
+        success: false,
+        error: "No account found"
+      }, 404);
+      const resetSessionToken = randomToken(32);
+      const resetSessionHash = await sha256Hex(resetSessionToken);
+      await supabase.from("password_reset_tokens").insert({
+        user_id: user.id,
+        token_hash: resetSessionHash,
+        method: "find_user_init",
+        expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString()
+      });
       const rawQuestions = Array.isArray(user.security_questions) ? user.security_questions : [];
       const safeQuestions = rawQuestions.map((q, i)=>({
           index: i,
@@ -1112,27 +1152,97 @@ serve(async (req)=>{
         }));
       return jsonResponse({
         success: true,
+        resetSessionToken,
         user: {
-          id: user.id,
           username: user.username,
-          email: user.email || "",
-          role: user.role || "administrator",
-          business_id: user.business_id || null,
           has_email: !!user.email,
           has_security_questions: safeQuestions.length >= 2,
           security_questions: safeQuestions
         }
       });
     }
+    if (action === "logout") {
+      const sessionToken = body.sessionToken || token;
+      if (!sessionToken || typeof sessionToken !== "string") {
+        return jsonResponse({
+          success: false,
+          error: "Missing sessionToken"
+        }, 400);
+      }
+      const tokenHash = await sha256Hex(sessionToken);
+      const { data: session, error: sessErr } = await supabase.from("user_sessions").select("user_id, business_id, revoked_at").eq("token", tokenHash).maybeSingle();
+      if (sessErr || !session) {
+        return jsonResponse({
+          success: false,
+          error: "Invalid session"
+        }, 401);
+      }
+      if (session.revoked_at) {
+        // Idempotent — already revoked. Treat as success.
+        return jsonResponse({
+          success: true,
+          alreadyRevoked: true
+        });
+      }
+      await supabase.from("user_sessions").update({
+        revoked_at: new Date().toISOString()
+      }).eq("token", tokenHash);
+      await auditLog(supabase, {
+        businessId: session.business_id,
+        eventType: "auth.logout",
+        payload: {
+          user_id: session.user_id,
+          ip: getClientIp(req)
+        }
+      });
+      return jsonResponse({
+        success: true
+      });
+    }
+    // ============================================
+    // ACTION: VERIFY PASSWORD (Step-Up Auth)
+    // ============================================
+    if (action === "verify_password") {
+      const { username, password, sessionToken } = body;
+      if (!username || !password || !sessionToken) {
+        return jsonResponse({
+          success: false,
+          error: "Missing fields"
+        }, 400);
+      }
+      const resolved = await resolveSession(supabase, sessionToken);
+      if (resolved.error) return jsonResponse({
+        success: false,
+        error: resolved.error
+      }, resolved.status);
+      // 🔒 Scope to the session's business (username is unique per business)
+      const { data: user } = await supabase.from("users").select("id, username, password").eq("username", username).eq("business_id", resolved.session.business_id).maybeSingle();
+      if (!user || !user.password) return jsonResponse({
+        success: false,
+        error: "User not found"
+      }, 404);
+      let isPasswordCorrect = false;
+      if (user.password.startsWith("$2a$") || user.password.startsWith("$2b$")) {
+        isPasswordCorrect = await bcrypt.compare(password, user.password);
+      }
+      if (!isPasswordCorrect) return jsonResponse({
+        success: false,
+        error: "Incorrect password"
+      }, 401);
+      return jsonResponse({
+        success: true,
+        verified: true
+      });
+    }
     // ============================================
     // ACTION: VERIFY SECURITY ANSWERS
     // ============================================
     if (action === "verify_security_answers") {
-      const { userId: uid, answers } = body;
-      if (!uid || !Array.isArray(answers) || answers.length < 2) {
+      const { resetSessionToken, answers } = body;
+      if (!resetSessionToken || !Array.isArray(answers) || answers.length < 2) {
         return jsonResponse({
           success: false,
-          error: "User ID and at least 2 answers are required"
+          error: "Missing token or answers"
         }, 400);
       }
       const ip = getClientIp(req);
@@ -1142,7 +1252,15 @@ serve(async (req)=>{
           error: "Too many attempts. Try again in a minute."
         }, 429);
       }
-      // Rate-limit
+      const tokenHash = await sha256Hex(resetSessionToken);
+      const { data: tokenRow, error: tokenErr } = await supabase.from("password_reset_tokens").select("user_id, expires_at, used_at").eq("token_hash", tokenHash).eq("method", "find_user_init").maybeSingle();
+      if (tokenErr || !tokenRow || tokenRow.used_at || new Date(tokenRow.expires_at) < new Date()) {
+        return jsonResponse({
+          success: false,
+          error: "Invalid or expired session. Please restart."
+        }, 401);
+      }
+      const uid = tokenRow.user_id;
       const { data: rl } = await supabase.from("password_reset_attempts").select("failed_attempts, locked_until").eq("user_id", uid).maybeSingle();
       if (rl?.locked_until && new Date(rl.locked_until) > new Date()) {
         return jsonResponse({
@@ -1150,20 +1268,20 @@ serve(async (req)=>{
           error: "Too many attempts. Try again later."
         }, 429);
       }
-      const { data: user, error } = await supabase.from("users").select("id, security_questions").eq("id", uid).maybeSingle();
+      const { data: user, error } = await supabase.from("users").select("security_questions").eq("id", uid).maybeSingle();
       if (error || !user) return jsonResponse({
         success: false,
         error: "User not found"
       }, 404);
       const stored = Array.isArray(user.security_questions) ? user.security_questions : [];
-      if (stored.length < 2) {
-        return jsonResponse({
-          success: false,
-          error: "Security questions not set up"
-        }, 400);
-      }
+      if (stored.length < 2) return jsonResponse({
+        success: false,
+        error: "Security questions not set up"
+      }, 400);
       const norm = (s)=>String(s ?? "").trim().toLowerCase();
-      const ok = norm(answers[0]) === norm(stored[0]?.answer) && norm(answers[1]) === norm(stored[1]?.answer);
+      const a1Match = await bcrypt.compare(norm(answers[0]), stored[0]?.answer || "");
+      const a2Match = await bcrypt.compare(norm(answers[1]), stored[1]?.answer || "");
+      const ok = a1Match && a2Match;
       if (!ok) {
         const newAttempts = (rl?.failed_attempts || 0) + 1;
         const lockUntil = newAttempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
@@ -1172,23 +1290,61 @@ serve(async (req)=>{
           failed_attempts: newAttempts,
           locked_until: lockUntil
         });
-        console.warn(`⚠️ Failed security answer attempt for user ${uid}`);
         return jsonResponse({
           success: true,
           verified: false
         });
       }
-      // Reset on success and issue a one-time reset token.
+      await supabase.from("password_reset_tokens").update({
+        used_at: new Date().toISOString()
+      }).eq("token_hash", tokenHash);
       await supabase.from("password_reset_attempts").upsert({
         user_id: uid,
         failed_attempts: 0,
         locked_until: null
       });
-      const resetToken = await issueResetToken(supabase, uid, "security_answers");
+      const finalResetToken = await issueResetToken(supabase, uid, "security_answers");
       return jsonResponse({
         success: true,
         verified: true,
-        resetToken
+        resetToken: finalResetToken
+      });
+    }
+    // ============================================
+    // ACTION: SAVE SECURITY QUESTIONS
+    // ============================================
+    if (action === "save_security_questions") {
+      const { sessionToken, questions } = body;
+      if (!sessionToken || !Array.isArray(questions) || questions.length !== 2) {
+        return jsonResponse({
+          success: false,
+          error: "Missing session token or invalid questions"
+        }, 400);
+      }
+      const resolved = await resolveSession(supabase, sessionToken);
+      if (resolved.error) return jsonResponse({
+        success: false,
+        error: resolved.error
+      }, resolved.status);
+      const salt = await bcrypt.genSalt(12);
+      const hashedQuestions = await Promise.all(questions.map(async (q)=>({
+          question: q.question,
+          answer: await bcrypt.hash(String(q.answer ?? "").trim().toLowerCase(), salt)
+        })));
+      const { error } = await supabase.rpc("update_user_secure", {
+        p_id: resolved.session.user_id,
+        p_record: {
+          security_questions: hashedQuestions
+        },
+        p_business_id: resolved.session.business_id
+      });
+      if (error) return jsonResponse({
+        success: false,
+        error: error.message
+      }, 500);
+      return jsonResponse({
+        success: true,
+        message: "Security questions saved securely"
       });
     }
     // ============================================
@@ -1215,7 +1371,6 @@ serve(async (req)=>{
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            // Service-role so the callee knows this is an internal call
             "Authorization": `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""}`
           },
           body: JSON.stringify({
@@ -1224,8 +1379,6 @@ serve(async (req)=>{
           })
         });
         const result = await response.json().catch(()=>({}));
-        // Propagate upstream status (200, 409, 429, 502, 500).
-        // ⚠️ The code is NOT in the response — send-verification-code hides it.
         return jsonResponse({
           success: response.ok,
           message: result.success ? "Verification code sent" : result.error || result.message || "Could not send code",
@@ -1272,7 +1425,6 @@ serve(async (req)=>{
           })
         });
         const result = await response.json().catch(()=>({}));
-        // Map verify-email-code's response shape to the one the client expects
         return jsonResponse({
           success: response.ok,
           verified: result.verified === true,
@@ -1298,14 +1450,12 @@ serve(async (req)=>{
           error: "Missing sessionToken or deviceFingerprint"
         }, 400);
       }
-      const tokenHash = await sha256Hex(sessionToken);
-      const { data: session } = await supabase.from("user_sessions").select("user_id, business_id, revoked_at, expires_at").eq("token", tokenHash).maybeSingle();
-      if (!session || session.revoked_at || new Date(session.expires_at) < new Date()) {
-        return jsonResponse({
-          success: false,
-          error: "Invalid session"
-        }, 401);
-      }
+      const resolved = await resolveSession(supabase, sessionToken);
+      if (resolved.error) return jsonResponse({
+        success: false,
+        error: resolved.error
+      }, resolved.status);
+      const session = resolved.session;
       const callerFingerprint = body.callerFingerprint || null;
       if (callerFingerprint && callerFingerprint === deviceFingerprint) {
         return jsonResponse({
@@ -1348,12 +1498,81 @@ serve(async (req)=>{
       });
     }
     // ============================================
+    // ACTION: REVOKE OTHER DEVICES
+    // ============================================
+    if (action === "revoke_other_devices") {
+      const { sessionToken } = body;
+      if (!sessionToken || typeof sessionToken !== "string") {
+        return jsonResponse({
+          success: false,
+          error: "Missing sessionToken"
+        }, 400);
+      }
+      const tokenHash = await sha256Hex(sessionToken);
+      const { data: callerSession, error: callerErr } = await supabase.from("user_sessions").select("token, user_id, business_id, device_fingerprint, revoked_at, expires_at").eq("token", tokenHash).maybeSingle();
+      if (callerErr) {
+        console.error("revoke_other_devices: caller lookup failed", callerErr);
+        return jsonResponse({
+          success: false,
+          error: "Session lookup failed"
+        }, 500);
+      }
+      if (!callerSession || callerSession.revoked_at || new Date(callerSession.expires_at) < new Date()) {
+        return jsonResponse({
+          success: false,
+          error: "Invalid session"
+        }, 401);
+      }
+      const { data: revoked, error: sessErr } = await supabase.from("user_sessions").update({
+        revoked_at: new Date().toISOString()
+      }).eq("user_id", callerSession.user_id).eq("business_id", callerSession.business_id).neq("token", tokenHash).is("revoked_at", null).select("token, device_fingerprint");
+      if (sessErr) {
+        console.error("revoke_other_devices: session revoke failed", sessErr);
+        return jsonResponse({
+          success: false,
+          error: sessErr.message
+        }, 500);
+      }
+      const revokedFingerprints = [
+        ...new Set((revoked || []).map((r)=>r.device_fingerprint).filter((fp)=>fp && fp !== callerSession.device_fingerprint))
+      ];
+      if (revokedFingerprints.length > 0) {
+        const { error: devErr } = await supabase.from("active_devices").delete().eq("business_id", callerSession.business_id).in("device_fingerprint", revokedFingerprints);
+        if (devErr) console.error("revoke_other_devices: device cleanup failed", devErr);
+      }
+      await supabase.from("business_events").insert({
+        business_id: callerSession.business_id,
+        event_type: "force_logout",
+        payload: {
+          reason: "revoke_other_devices",
+          target_user_id: callerSession.user_id,
+          kept_device_fingerprint: callerSession.device_fingerprint,
+          revoked_count: (revoked || []).length,
+          at: new Date().toISOString()
+        }
+      });
+      await auditLog(supabase, {
+        businessId: callerSession.business_id,
+        eventType: "auth.other_devices_revoked",
+        payload: {
+          user_id: callerSession.user_id,
+          revoked_count: (revoked || []).length,
+          revoked_fingerprints: revokedFingerprints,
+          ip: getClientIp(req)
+        }
+      });
+      return jsonResponse({
+        success: true,
+        revoked_count: (revoked || []).length,
+        kept_device_fingerprint: callerSession.device_fingerprint,
+        message: `Logged out ${(revoked || []).length} other device(s).`
+      });
+    }
+    // ============================================
     // ACTION: RESET PASSWORD
-    // Now requires a single-use resetToken issued by
-    // verify_security_answers or verify_code.
     // ============================================
     if (action === "reset_password") {
-      const { userId: uid, newPassword: newPwd, resetToken } = body;
+      const { newPassword: newPwd, resetToken } = body;
       const ip = getClientIp(req);
       if (!await checkRateLimit(supabase, `reset_pwd:ip:${ip}`, 10, 3600)) {
         return jsonResponse({
@@ -1361,10 +1580,10 @@ serve(async (req)=>{
           error: "Too many reset attempts. Try again later."
         }, 429);
       }
-      if (!uid || !newPwd || !resetToken) {
+      if (!newPwd || !resetToken) {
         return jsonResponse({
           success: false,
-          error: "User ID, new password, and reset token are required"
+          error: "New password and reset token are required"
         }, 400);
       }
       if (newPwd.length < 8) {
@@ -1373,33 +1592,29 @@ serve(async (req)=>{
           error: "Password must be at least 8 characters"
         }, 400);
       }
-      // 🔒 Consume the reset token FIRST — it's single-use.
-      const tokenOk = await consumeResetToken(supabase, uid, resetToken);
-      if (!tokenOk) {
-        console.warn(`⛔ Invalid/expired reset token for user ${uid}`);
+      const tokenHash = await sha256Hex(resetToken);
+      const { data: tokenRow, error: tokenErr } = await supabase.from("password_reset_tokens").select("id, user_id, expires_at, used_at").eq("token_hash", tokenHash).maybeSingle();
+      if (tokenErr || !tokenRow || tokenRow.used_at || new Date(tokenRow.expires_at) < new Date()) {
         return jsonResponse({
           success: false,
           error: "Invalid or expired reset token"
         }, 401);
       }
+      const uid = tokenRow.user_id;
+      await supabase.from("password_reset_tokens").update({
+        used_at: new Date().toISOString()
+      }).eq("id", tokenRow.id);
       const salt = await bcrypt.genSalt(12);
       const hashedPassword = await bcrypt.hash(newPwd, salt);
-      const { data: userData, error: fetchErr } = await supabase.rpc("get_user_by_id_secure", {
-        p_id: uid
-      });
-      if (fetchErr) {
+      // 🔒 FIX — direct select (service role, internal read) instead of get_user_by_id_secure
+      const { data: userData, error: fetchErr } = await supabase.from("users").select("business_id").eq("id", uid).maybeSingle();
+      if (fetchErr || !userData?.business_id) {
         return jsonResponse({
           success: false,
-          error: fetchErr.message
-        }, 500);
-      }
-      const bizId = userData?.business_id;
-      if (!bizId) {
-        return jsonResponse({
-          success: false,
-          error: "User has no business_id — cannot reset password"
+          error: "User has no business_id"
         }, 400);
       }
+      const bizId = userData.business_id;
       const { error } = await supabase.rpc("update_user_secure", {
         p_id: uid,
         p_record: {
@@ -1418,16 +1633,8 @@ serve(async (req)=>{
         business_id: bizId,
         event_type: "force_logout",
         payload: {
-          reason: "password_reset"
-        }
-      });
-      await auditLog(supabase, {
-        businessId: bizId,
-        eventType: "auth.password_reset",
-        payload: {
-          user_id: uid,
-          ip: getClientIp(req),
-          method: resetToken ? "reset_token" : "unknown"
+          reason: "password_reset",
+          user_id: uid
         }
       });
       return jsonResponse({
@@ -1435,9 +1642,7 @@ serve(async (req)=>{
         message: "Password reset successfully"
       });
     }
-    // ============================================
     // Unknown action
-    // ============================================
     return jsonResponse({
       success: false,
       error: `Unknown action: ${action}`
